@@ -66,6 +66,7 @@ work shows as v0.4.0.
 | [UF-013](#uf-013) | A DNSKEY / CDNSKEY / DS / CDS / NSEC3 value whose key, digest or next hashed owner is empty (as the decoder presents such RDATA) encodes to no RDATA at all instead of failing; the same for any type whose registered handler rejects the value | `zone/dns_zone.ts` (`get_wire_body`); `dnssec/dnskey.ts`, `dnssec/ds.ts` | robustness | fixed in Go and rs; dnsdata-js now rejects the empty key / digest too (`1f795cb`) | main | main | main |
 | [UF-014](#uf-014) | Domain names are presented without the RFC 1035 §5.1 escapes and read without them, so a label holding white space or `.` changes on decode → encode (and in dnsdata-rs every octet above 0x7f, which becomes U+FFFD; dnsdata-js also 0xa0). Undecided: fixing it changes presentation and JSON values of such names | `wire/dns_wire.ts` (`parse_domain_name`, `encode_domain_name`) | bug | undecided | — | — | — |
 | [UF-015](#uf-015) | A DoH or DoT query cut short by the caller's context deadline is reported by the verifier as `ErrResolver`, not `ErrChainTimeout`: the clients kept the context's error out of the chain | `verifier/chain.ts` (`load_records`; not affected) | bug | fixed in Go; dnsdata-js and dnsdata-rs not affected (js pins it in a test) | main | — | — |
+| [UF-016](#uf-016) | `NewRRSig` (and `Zone.SignRR`) set the RRSIG Labels to the number of dots: one too many for the root and for a wildcard owner, so an RRSIG made at `*.example.` did not verify the answers synthesised from it (RFC 4034 §3.1.3) | `dnssec/rrsig.ts` (signing constructor) | bug | fixed in Go and dnsdata-js; dnsdata-rs not affected | main | main | — |
 
 UF status legend:
 
@@ -514,6 +515,26 @@ Wrapping the inner error with `%w` alone would go too far the other way: the HTT
 **dnsdata-js:** not affected. Its verifier checks the caller's `AbortSignal` (`signal.aborted`) whatever the error, so the caller's deadline is `VerifierChainTimeoutError`; the DoH client's own timeout is wrapped in `DoHTransportError` and stays `VerifierResolverError`. Test `tests/resolver/doh/resolve.spec.ts` ("DoH query cut short, through the verifier") pins both (dnsdata-js `042a48d`, no source change).
 
 **Tracking:** fixed in Go (on main); dnsdata-rs and dnsdata-js not affected.
+
+---
+
+## UF-016
+
+### `NewRRSig` counts dots for the RRSIG Labels field
+
+**TS source:** `packages/core/src/dnssec/rrsig.ts` (the signing constructor of `RRSig`), used by `DNSSecZone.sign_rr`. Go: `dnssec/rrsig.go::NewRRSig`, used by `dnssec/zone.go::Zone.SignRR`; dnsdata-rs: `dnssec/rrsig.rs::Rrsig::new`.
+
+**Problem.** RFC 4034 §3.1.3 sets the RRSIG Labels field to the number of labels of the owner name without the root label and without a leading `*`. Both constructors set it to the number of dots instead: right for an ordinary name, but 1 for the root (should be 0) and one too many for a wildcard owner (`*.example.` gave 2, should be 1). A validator rebuilds the wildcard owner only when Labels is smaller than the label count of the answer's owner, so an RRSIG made at `*.example.` did not verify the answer `x.example.` synthesised from it. The zone signers (`dnssec/signer` in Go, `dnssec/signer` in dnsdata-js) compute Labels correctly (`rrsigLabels` / `rrsig_labels`) and were not affected; the older constructor had been left as it was (UP-013). dnsdata-rs wrote `Rrsig::new` to the RFC from the start.
+
+**Fix.** The constructors compute Labels as the signers do. Callers that override Labels afterwards (the wildcard tests that sign a synthesised answer directly) are unchanged.
+
+**Go-side handling.** `dnssec/rrsig.go` (`rrsigLabels` beside `NewRRSig`). Test `dnssec/rrsig_test.go::TestNewRRSig_LabelsFollowRFC4034`: Labels of `.`, `example.`, `www.example.`, `*.example.`, `*.a.example.` (0, 1, 2, 1, 2), and an RRSIG that `SignRR` makes at `*.example.` verifies the synthesised `x.example./A`; it failed before the fix on the root, both wildcards and the verification. `verifier/wildcard_test.go` overrides Labels and passes unchanged.
+
+**dnsdata-js:** the same in `dnssec/rrsig.ts`; test `tests/dnssec/dnssec_zone.spec.ts` ("RRSig Labels when signing", the same cases; four failed before the fix); CHANGELOG Fixed.
+
+**dnsdata-rs:** not affected (`Rrsig::new` follows the RFC).
+
+**Tracking:** fixed in Go and dnsdata-js (on main); dnsdata-rs not affected.
 
 ---
 
@@ -1593,7 +1614,7 @@ func SignZone(z *zone.Zone, apex string, keys []*Key, opts Options) (*zone.Zone,
 
 - **No clock.** The signer never reads the time; the caller passes the RRSIG window, so expired and not-yet-valid signatures can be produced on purpose for negative tests.
 - **Fixed keys.** `ParseBINDPrivate` and `ParsePKCS8PEM` load a known key, so signed zones can be fixed as vectors. ECDSA signatures are still randomised; Ed25519 signatures are deterministic.
-- **What is signed.** Every authoritative RRset; at a delegation only DS and NSEC; nothing below a delegation (glue). With both KSKs and ZSKs, KSKs sign DNSKEY and ZSKs everything else; otherwise every key signs every RRset (CSK). RRSIG `Labels` excludes the root and a leading wildcard, so the root and wildcard owners are signed correctly (the older `NewRRSig` counts dots and is left unchanged).
+- **What is signed.** Every authoritative RRset; at a delegation only DS and NSEC; nothing below a delegation (glue). With both KSKs and ZSKs, KSKs sign DNSKEY and ZSKs everything else; otherwise every key signs every RRset (CSK). RRSIG `Labels` excludes the root and a leading wildcard, so the root and wildcard owners are signed correctly (the older `NewRRSig` counted dots; it was brought in line in UF-016).
 - **NSEC chain.** Canonical order, last NSEC back to the apex, RRSIG and NSEC always in the bitmap, only NS / DS at a delegation, no NSEC for glue or empty non-terminals; TTL = min(SOA TTL, SOA MINIMUM) per RFC 9077.
 - **Re-signing.** `SignZone` returns a new zone and drops RRSIG / NSEC / NSEC3 / NSEC3PARAM from its input, so a signed or tampered zone can be signed again. It registers the bundled handlers, as `NewVerifier` does.
 - NSEC3 is not implemented yet.

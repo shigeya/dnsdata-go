@@ -100,16 +100,16 @@ func keyTag2u16(v uint64) uint16 { return uint16(v) }
 // it in after computing the signature against [RRSig.RDataDigestTarget]
 // followed by the canonical RRset wire form (see dnssec_zone.go).
 //
-// Labels is derived from the count of "." in label, matching dnsdata-js
-// (an "example.com." owner has 2 labels). RFC 4034 §3.1.3 treats the
-// root label and a leading wildcard `*` as non-counted; tracking those
-// is the caller's responsibility.
+// Labels is the label count of label as RFC 4034 §3.1.3 defines it:
+// without the root label and without a leading wildcard `*` ("." has
+// 0, "example.com." 2, "*.example.com." 2). Before UF-016 it counted
+// the dots, one too many for the root and for a wildcard owner.
 func NewRRSig(rr *zone.ResourceRecord, label string, ttl uint32, typeCovered uint16, inception, expire int64, key *DNSKey) *RRSig {
 	return &RRSig{
 		rr:          rr,
 		TypeCovered: typeCovered,
 		Algorithm:   key.Algorithm,
-		Labels:      uint8(strings.Count(label, ".")),
+		Labels:      rrsigLabels(label),
 		OriginalTTL: ttl,
 		Expire:      expire,
 		Inception:   inception,
@@ -117,6 +117,16 @@ func NewRRSig(rr *zone.ResourceRecord, label string, ttl uint32, typeCovered uin
 		Signer:      key.Label(),
 		Signature:   nil,
 	}
+}
+
+// rrsigLabels is the RRSIG Labels field for owner (RFC 4034 §3.1.3),
+// as dnssec/signer computes it.
+func rrsigLabels(owner string) uint8 {
+	labels := canonLabels(owner)
+	if len(labels) > 0 && labels[0] == "*" {
+		return uint8(len(labels) - 1)
+	}
+	return uint8(len(labels))
 }
 
 // parseDatetime accepts both the YYYYMMDDhhmmss (UTC) form preferred by

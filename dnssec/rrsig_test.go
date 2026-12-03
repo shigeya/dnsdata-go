@@ -23,6 +23,41 @@ func newRRSIGRR(t *testing.T) *zone.ResourceRecord {
 	return rr
 }
 
+// UF-016: Labels follows RFC 4034 §3.1.3 (no root label, no leading
+// wildcard), so an RRSIG that SignRR makes at a wildcard owner verifies
+// an answer synthesised from it.
+func TestNewRRSig_LabelsFollowRFC4034(t *testing.T) {
+	sz := buildSignedZone(t, "example.", "www.example.", "192.0.2.10")
+	for owner, want := range map[string]uint8{
+		".": 0, "example.": 1, "www.example.": 2, "*.example.": 1, "*.a.example.": 2,
+	} {
+		if got := dnssec.NewRRSig(nil, owner, 300, types.TypeA, 0, 1, sz.key).Labels; got != want {
+			t.Errorf("NewRRSig(%q).Labels = %d, want %d", owner, got, want)
+		}
+	}
+
+	if _, err := sz.z.AddRRFromParts("*.example.", 300, "IN", "A", "192.0.2.20"); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	sig, err := sz.z.SignRR("*.example.", 300, types.TypeA, sz.key, now.Add(-time.Hour).Unix(), now.Add(time.Hour).Unix())
+	if err != nil || sig == nil {
+		t.Fatalf("SignRR(*.example./A) = %v, %v", sig, err)
+	}
+	// The answer to x.example./A, synthesised from the wildcard.
+	if _, err := sz.z.AddRRFromParts("x.example.", 300, "IN", "A", "192.0.2.20"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := sz.z.AddRRFromParts("x.example.", 300, "IN", "RRSIG", sig.Value); err != nil {
+		t.Fatal(err)
+	}
+	sz.z.AddTrustedKey(sz.key)
+	ok, err := sz.z.VerifyRRSet("x.example.", types.TypeA, dnssec.KeyModeNone, "")
+	if err != nil || !ok {
+		t.Errorf("VerifyRRSet(x.example./A) = %v, %v; want true (RRSIG %q)", ok, err, sig.Value)
+	}
+}
+
 func TestParseRRSig_PresentationFormat(t *testing.T) {
 	rr := newRRSIGRR(t)
 	s, err := dnssec.ParseRRSig(rr, sampleRRSIGValue)

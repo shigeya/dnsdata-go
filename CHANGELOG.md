@@ -31,6 +31,11 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   record holds no received octets (UF-013). Before, such a record, for
   example a DNSKEY without key data or a DS without digest as the RDATA
   decoder presents them, encoded to no RDATA at all.
+- `dnssec.NewRRSig`, and with it `Zone.SignRR`, sets Labels as RFC
+  4034 §3.1.3 does (UF-016): 0 for the root and without the `*` of a
+  wildcard owner. It counted the dots, so an RRSIG made at
+  `*.example.` did not verify the answers synthesised from it.
+  `dnssec/signer` was already right.
 - A DoH or DoT query cut short by the caller's context deadline or
   cancellation makes `Validate` return `ErrChainTimeout` (with the
   context's error in the chain), as the auth client and dnsdata-js
