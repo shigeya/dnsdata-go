@@ -4,7 +4,15 @@ All notable changes to dnsdata-go are recorded here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.15.0]
+
+Released together with dnsdata-js 0.15.0 and the first release of
+dnsdata-rs, which gives the same verdicts, `Result` JSON, presentation
+strings and wire output; the three keep the same version numbers from
+now on. The `evidence` keys of RRSIGs change (UF-012), and a DS RRset
+with no usable DS turns a Bogus result into Insecure (UF-017), hence a
+minor release. Names that hold white space, `.`, `\`, control octets or
+octets above 0x7f are now presented with escapes (UF-014).
 
 ### Changed
 

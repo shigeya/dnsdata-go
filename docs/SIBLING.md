@@ -14,9 +14,6 @@ location so root trust anchors and similar artifacts are interoperable.
 [`dnsdata-rs`](https://github.com/shigeya/dnsdata-rs) is the third sibling;
 see [The Rust sibling](#the-rust-sibling) below.
 
-The cross-repo design contract, source-of-truth assignments, and the
-overall port-back policy are described in the workspace-level
-[`dnsdata-workspace` `DESIGN.md`](https://github.com/shigeya/dnsdata-workspace/blob/main/DESIGN.md).
 This document captures the Go-side view of the sibling relationship.
 
 ## Origination
@@ -107,9 +104,8 @@ DNSSEC verdict spellings (`"secure"` / `"secure-nodata"` /
 
 [`dnsdata-rs`](https://github.com/shigeya/dnsdata-rs) is ported from
 `dnsdata-go`, package by package (`<pkg>/<file>.go` → `<pkg>/<file>.rs`),
-with the Go tests ported alongside. Until its feature set catches up it
-follows Go and does not originate features; after that the three are
-maintained as equals.
+with the Go tests ported alongside. It caught up with 0.15.0; the three
+are now maintained as equals.
 
 - **Fixes.** A fix found in any of the three is filed in
   [`UPSTREAM_FEEDBACK.md`](../UPSTREAM_FEEDBACK.md), and whether it goes
@@ -125,9 +121,8 @@ maintained as equals.
   and wire output. Names and error types follow Rust idioms (`Result<T, E>`
   and `is_*` tests for sentinel errors, futures dropped to cancel, a
   caller-supplied clock instead of `time.Now`).
-- **Versions.** dnsdata-rs uses its own 0.x versions until it catches up,
-  then jumps to the minor version dnsdata-go and dnsdata-js share at that
-  point, and the three keep the same numbers from then on.
+- **Versions.** dnsdata-rs's first release is 0.15.0, together with
+  dnsdata-go and dnsdata-js; the three keep the same numbers.
 
 ## Feature origin tagging
 

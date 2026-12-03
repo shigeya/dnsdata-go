@@ -11,14 +11,16 @@ matters more than a turnkey resolver API.
 Crypto is built on `crypto/...` from the Go standard library only; no
 dependency on `miekg/dns`.
 
-A sibling TypeScript implementation,
-[`dnsdata-js`](https://github.com/shigeya/dnsdata-js), is maintained in
-parallel — see [`docs/SIBLING.md`](docs/SIBLING.md). Both descend from
-`wide-cpp-lib` (C++) and share the `~/.dnsdata/` on-disk location.
+Sibling implementations in TypeScript,
+[`dnsdata-js`](https://github.com/shigeya/dnsdata-js), and in Rust,
+[`dnsdata-rs`](https://github.com/shigeya/dnsdata-rs) (natively and in the
+browser), are maintained in parallel with the same version numbers — see
+[`docs/SIBLING.md`](docs/SIBLING.md). All descend from `wide-cpp-lib` (C++);
+the Go and TypeScript ones share the `~/.dnsdata/` on-disk location.
 
 ## Status
 
-v0.14.0 — full end-to-end DNSSEC chain validation with NSEC / NSEC3
+v0.15.0 — full end-to-end DNSSEC chain validation with NSEC / NSEC3
 negative-proof support, CNAME / DNAME chasing, and wildcard-synthesised
 positive answer validation. DoH, DNS-over-TLS and plain UDP / TCP
 transports, and a `dnsview` diagnostic command.
