@@ -91,7 +91,7 @@ UF status legend:
 | [UP-018](#up-018) | NSEC3 signing (RFC 5155 §7.1; RFC 9276 profile by default, salt / iterations / opt-out as options) and NSEC3 proofs from the in-memory authority (§7.2) | `dnssec/signer/nsec3.go`, `resolver/memory/nsec3.go` | landed-upstream (dnsdata-js `0e76011`) | v0.8.0 | v0.8.0 | main (memory proofs only) |
 | [UP-019](#up-019) | DNS-over-TLS client (RFC 7858, RFC 8310 strict authentication) sharing the stream framing with the auth client | `resolver/dot/`, `resolver/internal/{stream,message}` | landed-upstream (dnsdata-js `b338bc2`) | v0.8.0 | v0.8.0 | — |
 | [UP-020](#up-020) | `dnsview` diagnostic command: validate queries against one server and print each `Result` as a JSON line | `cmd/dnsview/` | landed-upstream (dnsdata-js `c0f3622`) | v0.9.0 | v0.9.0 | — |
-| [UP-021](#up-021) | OPKEY RDATA (`draft-shigeya-dns-opkey-00`) on the TLSA codec: usable-record predicate, strict constructor, TLSA RRset as OPKEY, SPKI matching; type value unallocated | `zone/opkey.go`, `types/opkey.go` | proposed | v0.12.0 | — | main |
+| [UP-021](#up-021) | OPKEY RDATA (`draft-shigeya-dns-opkey`) on the TLSA codec. (A) the OPKEY RR type (`types.OPKEYType` and the mnemonic): withdrawn, since draft -01 dropped the OPKEY RR; removed from Go on main. (B) usable-record predicate, strict constructor, TLSA RRset as OPKEY, SPKI matching: kept | `zone/opkey.go` (B); `types/opkey.go` (A, removed) | (A) withdrawn; (B) Go only | v0.12.0 ((A) removed on main) | — | main ((B) only) |
 | [UP-022](#up-022) | UDP retransmission in the auth client: N attempts per server on one socket with the same ID, per-attempt timeout, stray datagrams skipped, context bounds the whole query | `resolver/auth/udp.go`, `resolver/auth/client.go` | proposed | v0.13.0 | — | — |
 
 UP status legend:
@@ -1745,7 +1745,12 @@ func MatchOPKEYSPKI(spkiDER []byte, keys []OPKEY, supported ...uint8) (bool, err
 
 **TS migration notes.** Put `OPKEY` beside the TLSA handler and reuse its parser and encoder. `StringToRRType('OPKEY')` should throw a distinct error class while unallocated. SHA-256 / SHA-512 come from `node:crypto` (or WebCrypto `subtle.digest`, which makes matching async).
 
-**Tracking:** proposed.
+**Withdrawal of the RR type (A).** `draft-shigeya-dns-opkey-01` dropped the OPKEY RR: OPKEY RDATA is published only as a TLSA RRset. The entry is split:
+
+- **(A) the RR type** — `types.OPKEYMnemonic`, `types.OPKEYType()`, `types.ErrOPKEYTypeUnallocated` and their branches in `StringToRRType`, `RRTypeToString` and `QTypeValidForRequest`. Withdrawn: removed from Go on main (`types/opkey.go` deleted), to ship in v0.14.0. `StringToRRType("OPKEY")` now fails with plain `ErrUnknownRRType`, as for any unknown mnemonic, and so does `OPKEY` in zone text and `dnsview -type OPKEY`; `dnsview -opkey` reads TLSA answers only. The "Type value" design decision and the TS note on a distinct error class above no longer apply. dnsdata-js and dnsdata-rs are out of scope for (A): js never had it, rs removes its copy.
+- **(B) OPKEY RDATA on TLSA** — `zone.OPKEY` and the functions above (`NewOPKEY`, `DecodeOPKEYRData`, `ParseOPKEY`, `OPKEYFromTLSA`, `MatchOPKEYSPKI`, …) and `dnsview -opkey`. Kept as is, names included. dnsdata-rs keeps its copy; dnsdata-js does not port it.
+
+**Tracking:** (A) withdrawn; (B) Go and dnsdata-rs, not ported to dnsdata-js.
 
 ---
 

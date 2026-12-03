@@ -17,8 +17,8 @@ import (
 	"github.com/shigeya/dnsdata-go/zone"
 )
 
-// OPKEY RDATA (draft-shigeya-dns-opkey-00) shares the TLSA codec. The
-// type value is not allocated, so the transitional form (a TLSA RRset)
+// OPKEY RDATA (draft-shigeya-dns-opkey-00) shares the TLSA codec. There
+// is no OPKEY type (withdrawn in -01), so the TLSA RRset
 // and RFC 3597 generic RDATA under a test-local type number are the
 // only ways it appears here. No test uses a private-use type value.
 
@@ -412,24 +412,24 @@ func TestDecodeOPKEYRData_GenericUnderTestLocalType(t *testing.T) {
 	}
 }
 
-// --- §7.8 unallocated type ------------------------------------------------
+// --- §7.8 no OPKEY type (withdrawn in -01) --------------------------------
 
-func TestOPKEYMnemonic_UnallocatedInZoneText(t *testing.T) {
+func TestOPKEYMnemonic_UnknownInZoneText(t *testing.T) {
 	text := "$TTL 3600\nk.example. IN OPKEY " + opkeyDraftValue + "\n"
 	var strict zone.Zone
 	err := strict.ReadStringStrict(text)
 	var pe *zone.ParseError
-	if !errors.As(err, &pe) || !errors.Is(err, types.ErrOPKEYTypeUnallocated) {
-		t.Errorf("ReadStringStrict err = %v, want a ParseError wrapping ErrOPKEYTypeUnallocated", err)
+	if !errors.As(err, &pe) || !errors.Is(err, types.ErrUnknownRRType) {
+		t.Errorf("ReadStringStrict err = %v, want a ParseError wrapping ErrUnknownRRType", err)
 	}
-	if _, err := zone.NewResourceRecord("k.example.", 3600, "IN", "OPKEY", opkeyDraftValue); !errors.Is(err, types.ErrOPKEYTypeUnallocated) {
-		t.Errorf("NewResourceRecord(OPKEY) err = %v, want ErrOPKEYTypeUnallocated", err)
+	if _, err := zone.NewResourceRecord("k.example.", 3600, "IN", "OPKEY", opkeyDraftValue); !errors.Is(err, types.ErrUnknownRRType) {
+		t.Errorf("NewResourceRecord(OPKEY) err = %v, want ErrUnknownRRType", err)
 	}
 	var lax zone.Zone
 	if err := lax.ReadString(text); err != nil {
 		t.Fatalf("ReadString: %v", err)
 	}
 	if got := lax.AllRecords(); len(got) != 0 {
-		t.Errorf("ReadString kept %d records for the unallocated mnemonic, want 0", len(got))
+		t.Errorf("ReadString kept %d records for the unknown mnemonic, want 0", len(got))
 	}
 }

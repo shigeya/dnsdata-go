@@ -132,7 +132,7 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 	anchorsPath := fs.String("anchors", "", "root trust anchors JSON (default: built-in IANA root anchors)")
 	typeList := fs.String("type", "A", "comma-separated RR types; mnemonics or TYPE<n>, any case")
 	cd := fs.Bool("cd", false, "set the CD (checking disabled) bit on queries")
-	opkey := fs.Bool("opkey", false, "read TLSA (or OPKEY) answers as OPKEY RDATA (draft-shigeya-dns-opkey); -type defaults to TLSA")
+	opkey := fs.Bool("opkey", false, "read TLSA answers as OPKEY RDATA (draft-shigeya-dns-opkey); -type defaults to TLSA")
 	timeout := fs.Duration("timeout", defaultTimeout, "time limit for each query's validation")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err

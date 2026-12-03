@@ -16,6 +16,16 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   vectors in `testdata/signed/` gain two such cases and an optional
   `reasonCode` field; every signature there was regenerated. UF-010.
 
+### Removed
+
+- The OPKEY RR type: `types.OPKEYMnemonic`, `types.OPKEYType` and
+  `types.ErrOPKEYTypeUnallocated`. `draft-shigeya-dns-opkey-01`
+  dropped the OPKEY RR and publishes OPKEY RDATA only as TLSA, so
+  `StringToRRType("OPKEY")` (and `OPKEY` in zone text, and
+  `dnsview -type OPKEY`) now fails with plain `ErrUnknownRRType`. OPKEY
+  RDATA on TLSA (`zone.OPKEY`, `OPKEYFromTLSA`, `MatchOPKEYSPKI`, …) and
+  `dnsview -opkey` stay. UP-021.
+
 ## [0.13.1] — 2026-12-03
 
 `wire.RDataToString` no longer panics on a malformed record. dnsdata-js

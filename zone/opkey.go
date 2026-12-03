@@ -44,9 +44,8 @@ var ErrOPKEYMatch = errors.New("zone OPKEY match")
 // an RR rather than fail on its RRset (draft §2.1). Readers filter
 // with [OPKEY.Usable]; writers build with [NewOPKEY].
 //
-// The type value is not allocated yet (see [types.OPKEYType]). Until it
-// is, OPKEY RDATA is published as a TLSA RRset; [OPKEYFromTLSA] reads
-// it back.
+// There is no OPKEY RR type: draft -01 withdrew it, and OPKEY RDATA is
+// published as a TLSA RRset; [OPKEYFromTLSA] reads it back.
 type OPKEY struct {
 	Usage                      uint8
 	Selector                   uint8
@@ -88,9 +87,8 @@ func NewOPKEYForSPKI(matchingType uint8, spkiDER []byte) (OPKEY, error) {
 }
 
 // DecodeOPKEYRData decodes OPKEY RDATA from its octets, whatever type
-// number they arrived under: a TLSA RR (the transitional form), the
-// allocated OPKEY type, or RFC 3597 generic RDATA under `TYPE<n>`
-// (draft §4.2). It fails only when rdata is shorter than the three
+// number they arrived under: a TLSA RR, or RFC 3597 generic RDATA under
+// `TYPE<n>`. It fails only when rdata is shorter than the three
 // fixed fields; values the draft does not permit decode (see
 // [OPKEY.Usable]). rdata is copied.
 func DecodeOPKEYRData(rdata []byte) (OPKEY, error) {
@@ -130,9 +128,8 @@ func ParseOPKEY(value string) (OPKEY, error) {
 	}, nil
 }
 
-// OPKEYFromTLSA reads the records of a TLSA RRset as OPKEY RDATA: the
-// transitional form, published before the OPKEY type value is
-// allocated (draft §4.1, §4.3). It reinterprets the same octets and
+// OPKEYFromTLSA reads the records of a TLSA RRset as OPKEY RDATA, the
+// form OPKEY is published in. It reinterprets the same octets and
 // does not filter; use [OPKEY.Usable] or [MatchOPKEYSPKI] for that.
 //
 // A record that is not of type TLSA, or whose value does not decode as

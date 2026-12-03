@@ -18,9 +18,8 @@
 // Without -anchors the built-in IANA root anchors are used.
 //
 // With -opkey, -type defaults to TLSA, and a line whose validated answer
-// is a TLSA RRset (or an OPKEY RRset, once that type value is allocated)
-// also carries the records read as OPKEY RDATA
-// (draft-shigeya-dns-opkey-00), each marked usable or not with the
+// is a TLSA RRset also carries the records read as OPKEY RDATA
+// (draft-shigeya-dns-opkey), each marked usable or not with the
 // reason:
 //
 //	"opkey":{"records":[{"value":"3 1 1 …","usable":true},

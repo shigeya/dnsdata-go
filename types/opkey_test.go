@@ -2,36 +2,28 @@ package types_test
 
 import (
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/shigeya/dnsdata-go/types"
 )
 
-// While the OPKEY type value is not allocated, nothing hands out a
-// number for it: OPKEYType fails, the mnemonic does not parse, and type
-// 0 stays INVALID and is not a valid qtype.
+// The OPKEY RR type was withdrawn (draft-shigeya-dns-opkey-01 publishes
+// OPKEY RDATA only as TLSA), so the library knows no OPKEY type: the
+// mnemonic is an unknown type like any other, and type 0 stays INVALID
+// and is not a valid qtype. The TLSA form stays in zone (UP-021).
 
-func TestOPKEYType_Unallocated(t *testing.T) {
-	got, err := types.OPKEYType()
-	if !errors.Is(err, types.ErrOPKEYTypeUnallocated) {
-		t.Fatalf("OPKEYType() = %d, %v; want ErrOPKEYTypeUnallocated", got, err)
-	}
-	if got != 0 {
-		t.Errorf("OPKEYType() value = %d, want 0 with the error", got)
-	}
-}
-
-func TestStringToRRType_OPKEYUnallocated(t *testing.T) {
-	got, err := types.StringToRRType(types.OPKEYMnemonic)
-	if !errors.Is(err, types.ErrOPKEYTypeUnallocated) {
-		t.Fatalf("StringToRRType(OPKEY) = %d, %v; want ErrOPKEYTypeUnallocated", got, err)
-	}
+func TestStringToRRType_OPKEYIsUnknown(t *testing.T) {
+	got, err := types.StringToRRType("OPKEY")
 	if !errors.Is(err, types.ErrUnknownRRType) {
-		t.Errorf("error %v does not also wrap ErrUnknownRRType", err)
+		t.Fatalf("StringToRRType(OPKEY) = %d, %v; want ErrUnknownRRType", got, err)
+	}
+	if strings.Contains(err.Error(), "allocated") {
+		t.Errorf("error %q still speaks of an allocation", err)
 	}
 }
 
-func TestOPKEYUnallocated_TypeZeroUnchanged(t *testing.T) {
+func TestOPKEYWithdrawn_TypeZeroUnchanged(t *testing.T) {
 	name, err := types.RRTypeToString(0)
 	if err != nil || name != "INVALID" {
 		t.Errorf("RRTypeToString(0) = %q, %v; want INVALID", name, err)

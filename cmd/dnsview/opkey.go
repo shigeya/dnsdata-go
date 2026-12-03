@@ -10,8 +10,8 @@ import (
 )
 
 // opkeyView is the "opkey" member of a line under -opkey: the records
-// of a validated TLSA (or, once allocated, OPKEY) answer read as OPKEY
-// RDATA (draft-shigeya-dns-opkey-00). Error is set, and Records is
+// of a validated TLSA answer read as OPKEY RDATA
+// (draft-shigeya-dns-opkey). Error is set, and Records is
 // empty, when a record is not valid TLSA RDATA at all; that fails the
 // whole RRset, as zone.OPKEYFromTLSA does.
 type opkeyView struct {
@@ -27,15 +27,10 @@ type opkeyRecord struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// carriesOPKEY reports whether an answer of type t holds OPKEY RDATA:
-// TLSA (the transitional form, draft §4.1) or the OPKEY type once its
-// value is allocated.
+// carriesOPKEY reports whether an answer of type t holds OPKEY RDATA.
+// Only TLSA does: draft -01 withdrew the OPKEY RR type.
 func carriesOPKEY(t uint16) bool {
-	if t == types.TypeTLSA {
-		return true
-	}
-	opkey, err := types.OPKEYType()
-	return err == nil && t == opkey
+	return t == types.TypeTLSA
 }
 
 // readOPKEY returns the OPKEY view of res, or nil when res has no

@@ -237,9 +237,11 @@ func TestRun_OPKEYAbsentUnlessAsked(t *testing.T) {
 	}
 }
 
-func TestRun_OPKEYTypeUnallocatedIsAUsageError(t *testing.T) {
+// There is no OPKEY type (withdrawn in -01): "-type OPKEY" is an
+// unknown type; -opkey reads the TLSA form.
+func TestRun_OPKEYTypeIsUnknown(t *testing.T) {
 	code, out, stderr := runWith(t, nil, opkeyFrom, "-server", "192.0.2.53", "-type", "OPKEY", "x.test.")
-	if code != exitUsage || out != "" || !strings.Contains(stderr, "not allocated") {
+	if code != exitUsage || out != "" || !strings.Contains(stderr, "unknown rr type") || strings.Contains(stderr, "allocated") {
 		t.Errorf("exit %d, stdout %q, stderr %q", code, out, stderr)
 	}
 }
