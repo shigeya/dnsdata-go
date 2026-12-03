@@ -6,6 +6,26 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+To be released as v0.14.0, together with dnsdata-js v0.14.0: the minor
+version again means the same features in both. An alias to an empty
+or root target is Bogus, as dnsdata-js already had it (UF-010), and
+the OPKEY RR type is gone, since draft -01 publishes OPKEY RDATA only
+as TLSA (UP-021). Both change what callers see, hence a minor release.
+
+`dnsview` output changes in two places:
+
+- A query whose answer is a CNAME to the root, or that falls under a
+  DNAME to the root, now prints `"verdict":"bogus"` with
+  `"reasonCode":"alias-target-invalid"`, `"bogusAt"` the alias owner
+  and `"bogusReason":"CNAME target is empty"` (or `DNAME`); before it
+  printed `secure-nodata` (CNAME) or `indeterminate` (DNAME). The exit
+  status stays 0: a Bogus result is a result.
+- `-type OPKEY` is still a usage error (exit 2), now reported as
+  `unknown rr type: "OPKEY"` instead of "OPKEY type value not
+  allocated". `-opkey` output is unchanged; it only ever read TLSA
+  answers, as no OPKEY type value existed. Its help line no longer
+  mentions an OPKEY type.
+
 ### Changed
 
 - A CNAME or DNAME whose target is empty, blank, or the root is now
