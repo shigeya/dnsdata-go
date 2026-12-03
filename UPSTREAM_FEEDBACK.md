@@ -68,6 +68,7 @@ work shows as v0.4.0.
 | [UF-015](#uf-015) | A DoH or DoT query cut short by the caller's context deadline is reported by the verifier as `ErrResolver`, not `ErrChainTimeout`: the clients kept the context's error out of the chain | `verifier/chain.ts` (`load_records`; not affected) | bug | fixed in Go; dnsdata-js and dnsdata-rs not affected (js pins it in a test) | main | — | — |
 | [UF-016](#uf-016) | `NewRRSig` (and `Zone.SignRR`) set the RRSIG Labels to the number of dots: one too many for the root and for a wildcard owner, so an RRSIG made at `*.example.` did not verify the answers synthesised from it (RFC 4034 §3.1.3) | `dnssec/rrsig.ts` (signing constructor) | bug | fixed in Go and dnsdata-js; dnsdata-rs not affected | main | main | — |
 | [UF-017](#uf-017) | A delegation whose DS RRset holds no DS with an implemented algorithm and digest type is Bogus (`ds-mismatch`, or an unsupported-algorithm error for an Ed448 DS) instead of Insecure (RFC 4035 §5.2, RFC 6840 §5.2). Fixed narrowly: Insecure `no-ds` only when no DS is usable | `verifier/chain.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
+| [UF-018](#uf-018) | The default DoH providers are Google, Cloudflare, Quad9 in dnsdata-js but Cloudflare, Google, Quad9 in Go (since `3a8b8a4`), so a client without providers asks a different one first | `resolver/doh/client.ts` (`default_providers`) | drift | fixed in dnsdata-js; dnsdata-rs affected, same order (Cloudflare, Google; no Quad9) | — | main | same order |
 
 UF status legend:
 
@@ -560,6 +561,24 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 **dnsdata-rs:** the same in `verifier/chain.rs` (`ds_set_unusable`), with `dnssec::supports_algorithm` and `dnssec::supports_digest_type` (the same sets as Go). Test `tests/verifier_ds_support.rs` (the same seven cases, and the two predicates; it failed before the fix). The verifier golden from Go (`tests/data/go_verifier_results.json`) was regenerated: its `ds-unknown-algorithm` scenario is now Insecure `no-ds`, and a new `ds-digest-wrong` scenario (a DS whose digest matches no key) keeps `ds-mismatch` covered; 16 scenarios, 89 cases, all equal (dnsdata-rs `b6f69f8`, merged into main in `139ef2d`).
 
 **Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (all on main).
+
+---
+
+## UF-018
+
+### The default DoH providers come in a different order in dnsdata-js
+
+**TS source:** `packages/core/src/resolver/doh/client.ts` (`default_providers`). Go: `resolver/doh/client.go::DefaultProviders`; dnsdata-rs: `dnsdata-net` (the DoH client's default providers).
+
+**Problem.** Go changed its default order to Cloudflare, Google, Quad9 (`3a8b8a4`, 2026-05-19, "default provider order Cloudflare -> Google -> Quad9"), and the change was not carried to dnsdata-js, which kept Google, Cloudflare, Quad9. A `DoHClient` without `providers` (and the js CLI) asked a different provider first than Go's for the same query; with failover the answers rarely differ, but which provider sees the queries, and its latency and rate limits, did.
+
+**Fix.** dnsdata-js lists Cloudflare, Google, Quad9, as Go does.
+
+**dnsdata-js:** `default_providers()` and the comments that named the order (`resolver/doh/client.ts`, `cli/root_anchor_updater.ts`). Test `tests/resolver/doh/client.spec.ts` ("default_providers lists Cloudflare, Google, then Quad9"; it failed before the fix) (dnsdata-js `ae41d9d`); CHANGELOG Changed.
+
+**dnsdata-rs:** affected only in that it must keep the same order, which it does: its defaults are Cloudflare then Google, without Quad9 (whose endpoint does not answer HTTP/1.1 or cross-origin requests; DESIGN.md §5).
+
+**Tracking:** fixed in dnsdata-js (on main); Go is the reference; dnsdata-rs has the same order.
 
 ---
 
