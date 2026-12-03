@@ -46,6 +46,7 @@ DESIGN.md change.
 | [UF-006](#uf-006) | RRSIG inception / expiration never checked; an expired signature validates | `dnssec/dnssec_zone.ts`, `verifier/` | bug | fixed-upstream (dnsdata-js `4dffc7a`) |
 | [UF-007](#uf-007) | DNAME answers and alias answers from recursive resolvers are Bogus; wildcard NODATA and empty non-terminals are not proven as NODATA | `verifier/chain.ts:272,363`, `verifier/leaf_negative.ts` | bug | fixed-upstream (dnsdata-js `110e51e`) |
 | [UF-008](#uf-008) | NSEC next names and SVCB / HTTPS targets are lowercased on the wire, though neither type is on the RFC 4034 §6.2 list (RFC 6840 §5.1); signatures made by other signers over mixed-case names fail | `dnssec/nsec.ts:169`, `zone/rr/svcb_rr.ts:220`, `wire/rdata_svcb.ts:81` | bug | fixed-upstream (dnsdata-js `ec3bb61`) |
+| [UF-009](#uf-009) | `rdata_to_string` reads a name in RDATA past the end of the RDATA (NS / CNAME / PTR / DNAME, MX, SRV, NSEC) and slices the message without checking that the RDATA lies within it; Go panicked (NSEC next name, and RRSIG / SOA / NSEC with RDATA past the message), TS returns a wrong value or throws `RangeError` | `wire/rdata_decoder.ts:117-322` | bug | pending |
 
 UF status legend:
 
@@ -323,6 +324,27 @@ The types on the list (NS, CNAME, SOA, PTR, MX, RP, NAPTR, SRV, DNAME, RRSIG, �
 **Recommended TS fix.** Add `domain_name2wire_preserve_case` next to `domain_name2wire`, use it in `NSEC.get_wire_body`, `SVCB.get_wire_body` and the SVCB target check, and port the tests and vectors.
 
 **Tracking:** fixed-upstream in dnsdata-js `ec3bb61` (`domain_name2wire_preserve_case`; tests `tests/zone/name_case.spec.ts`, `tests/dnssec/bind_case.spec.ts`, the shared vectors).
+
+---
+
+## UF-009
+
+### RDATA names past the RDATA, and RDATA outside the message
+
+**TS source:** `packages/core/src/wire/rdata_decoder.ts:117-322` (`decode_single_name`, `decode_mx`, `decode_soa`, `decode_srv`, `decode_rrsig`, `decode_nsec`). Go had the same gaps until this fix.
+
+**Problem.** `RDataToString(msg, type, rdata, rdataStart)` decodes the names in RDATA from the whole message, so that compression pointers can leave the RDATA. Two checks were missing:
+
+- A name that runs past the end of its RDATA was accepted. For NS / CNAME / PTR / DNAME, MX and SRV the decoder read the next record's octets as part of the name and returned it. For NSEC, Go sliced `msg[next : rdataStart+len(rdata)]` with `next` past the end and panicked (`slice bounds out of range [3:1]`); TS's `subarray` returned an empty bitmap, so the NSEC listed no types. Only RRSIG checked its signer.
+- RDATA that does not lie within the message (an inconsistent `rdataStart` / `rdata` from a caller) made the RRSIG, SOA and NSEC decoders slice or read past the message: a panic in Go, `RangeError` from `DataView` in TS.
+
+A response is parsed record by record (`resolver/internal/message`), so in Go one malformed NSEC from a server crashed the caller instead of failing the query.
+
+**Go-side handling.** `rdataEnd` checks that the RDATA lies within the message, and `parseRDataName` decodes a name and fails with `ErrRData` (`… extends past rdata`) unless it ends within the RDATA; every decoder that reads a name from the message uses both. A name that leaves the RDATA through a compression pointer to an earlier name is still fine: what is checked is where the name ends as it appears in the RDATA. Trailing octets after a single name are still tolerated, as before. Tests: `wire/rdata_bounds_test.go` over the new shared vectors `testdata/rdata_bounds.json` (13 malformed inputs, 3 valid ones); before the fix ten of them failed, four with a panic.
+
+**Recommended TS fix.** Add the same two checks (`rdata_end`, `parse_rdata_name`) in `rdata_decoder.ts`, throwing `DNSRDataDecodeError`, use them in the six decoders, and read the shared vectors.
+
+**Tracking:** pending.
 
 ---
 

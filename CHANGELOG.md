@@ -6,6 +6,18 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `wire.RDataToString` no longer panics on malformed RDATA. A name in
+  RDATA that runs past the end of the RDATA (NS, CNAME, PTR, DNAME, MX,
+  SRV, SOA, NSEC; RRSIG already checked its signer) is now an
+  `ErrRData` error; before, an NSEC next name of that kind panicked and
+  the other types returned a name made of the following record's
+  octets. RDATA that does not lie within the message is also an
+  `ErrRData` error instead of an out-of-range slice. A response from a
+  server with such a record now fails the query rather than crashing
+  the caller. Shared vectors in `testdata/rdata_bounds.json`. UF-009.
+
 ## [0.13.0] — 2026-11-11
 
 The auth client retransmits over UDP. Until now it sent one datagram

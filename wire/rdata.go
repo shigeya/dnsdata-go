@@ -40,7 +40,7 @@ func RDataToString(msg []byte, rrtype uint16, rdata []byte, rdataStart int) (str
 	case types.TypeAAAA:
 		return decodeAAAA(rdata)
 	case types.TypeNS, types.TypeCNAME, types.TypePTR, types.TypeDNAME:
-		return decodeSingleName(msg, rdataStart)
+		return decodeSingleName(msg, rdata, rdataStart)
 	case types.TypeMX:
 		return decodeMX(msg, rdata, rdataStart)
 	case types.TypeTXT:
@@ -101,22 +101,53 @@ func decodeAAAA(rdata []byte) (string, error) {
 	return net.IP(rdata).To16().String(), nil
 }
 
-func decodeSingleName(msg []byte, rdataStart int) (string, error) {
-	name, _, err := ParseDomainName(msg, rdataStart)
-	if err != nil {
-		return "", fmt.Errorf("%w: domain name: %v", ErrRData, err)
+// rdataEnd returns the offset just past rdata in msg, or [ErrRData] when
+// rdata does not lie within msg. Decoders that read names from msg call
+// it first, so an inconsistent (msg, rdata, rdataStart) is an error
+// rather than an out-of-range slice. UPSTREAM_FEEDBACK.md UF-009.
+func rdataEnd(msg, rdata []byte, rdataStart int) (int, error) {
+	if rdataStart < 0 || rdataStart+len(rdata) > len(msg) {
+		return 0, fmt.Errorf("%w: rdata at offset %d (%d octets) outside the %d-octet message",
+			ErrRData, rdataStart, len(rdata), len(msg))
 	}
-	return name, nil
+	return rdataStart + len(rdata), nil
+}
+
+// parseRDataName decodes the name at pos in msg (following compression
+// pointers) and fails unless the name, as it appears at pos, ends within
+// the RDATA, which ends at end. UPSTREAM_FEEDBACK.md UF-009.
+func parseRDataName(msg []byte, pos, end int, what string) (string, int, error) {
+	name, next, err := ParseDomainName(msg, pos)
+	if err != nil {
+		return "", 0, fmt.Errorf("%w: %s: %v", ErrRData, what, err)
+	}
+	if next > end {
+		return "", 0, fmt.Errorf("%w: %s extends past rdata", ErrRData, what)
+	}
+	return name, next, nil
+}
+
+func decodeSingleName(msg, rdata []byte, rdataStart int) (string, error) {
+	end, err := rdataEnd(msg, rdata, rdataStart)
+	if err != nil {
+		return "", err
+	}
+	name, _, err := parseRDataName(msg, rdataStart, end, "domain name")
+	return name, err
 }
 
 func decodeMX(msg []byte, rdata []byte, rdataStart int) (string, error) {
 	if len(rdata) < 3 {
 		return "", fmt.Errorf("%w: MX rdata length %d", ErrRData, len(rdata))
 	}
-	pref := binary.BigEndian.Uint16(rdata[:2])
-	name, _, err := ParseDomainName(msg, rdataStart+2)
+	end, err := rdataEnd(msg, rdata, rdataStart)
 	if err != nil {
-		return "", fmt.Errorf("%w: MX exchange: %v", ErrRData, err)
+		return "", err
+	}
+	pref := binary.BigEndian.Uint16(rdata[:2])
+	name, _, err := parseRDataName(msg, rdataStart+2, end, "MX exchange")
+	if err != nil {
+		return "", err
 	}
 	return fmt.Sprintf("%d %s", pref, name), nil
 }
@@ -170,15 +201,19 @@ func txtQuote(s []byte) string {
 }
 
 func decodeSOA(msg []byte, rdata []byte, rdataStart int) (string, error) {
-	mname, next, err := ParseDomainName(msg, rdataStart)
+	end, err := rdataEnd(msg, rdata, rdataStart)
 	if err != nil {
-		return "", fmt.Errorf("%w: SOA mname: %v", ErrRData, err)
+		return "", err
 	}
-	rname, next, err := ParseDomainName(msg, next)
+	mname, next, err := parseRDataName(msg, rdataStart, end, "SOA mname")
 	if err != nil {
-		return "", fmt.Errorf("%w: SOA rname: %v", ErrRData, err)
+		return "", err
 	}
-	if next+20 > rdataStart+len(rdata) {
+	rname, next, err := parseRDataName(msg, next, end, "SOA rname")
+	if err != nil {
+		return "", err
+	}
+	if next+20 > end {
 		return "", fmt.Errorf("%w: SOA fixed fields truncated", ErrRData)
 	}
 	serial := binary.BigEndian.Uint32(msg[next : next+4])
@@ -196,9 +231,13 @@ func decodeSRV(msg []byte, rdata []byte, rdataStart int) (string, error) {
 	prio := binary.BigEndian.Uint16(rdata[0:2])
 	weight := binary.BigEndian.Uint16(rdata[2:4])
 	port := binary.BigEndian.Uint16(rdata[4:6])
-	target, _, err := ParseDomainName(msg, rdataStart+6)
+	end, err := rdataEnd(msg, rdata, rdataStart)
 	if err != nil {
-		return "", fmt.Errorf("%w: SRV target: %v", ErrRData, err)
+		return "", err
+	}
+	target, _, err := parseRDataName(msg, rdataStart+6, end, "SRV target")
+	if err != nil {
+		return "", err
 	}
 	return fmt.Sprintf("%d %d %d %s", prio, weight, port, target), nil
 }
@@ -251,14 +290,15 @@ func decodeRRSIG(msg []byte, rdata []byte, rdataStart int) (string, error) {
 	inception := binary.BigEndian.Uint32(rdata[12:16])
 	keyTag := binary.BigEndian.Uint16(rdata[16:18])
 
-	signer, next, err := ParseDomainName(msg, rdataStart+18)
+	end, err := rdataEnd(msg, rdata, rdataStart)
 	if err != nil {
-		return "", fmt.Errorf("%w: RRSIG signer: %v", ErrRData, err)
+		return "", err
 	}
-	if next > rdataStart+len(rdata) {
-		return "", fmt.Errorf("%w: RRSIG signer extends past rdata", ErrRData)
+	signer, next, err := parseRDataName(msg, rdataStart+18, end, "RRSIG signer")
+	if err != nil {
+		return "", err
 	}
-	signature := msg[next : rdataStart+len(rdata)]
+	signature := msg[next:end]
 
 	return fmt.Sprintf("%s %d %d %d %d %d %d %s %s",
 		types.RRTypeName(typeCovered), algorithm, labels, originalTTL, expire, inception, keyTag, signer,
@@ -266,11 +306,15 @@ func decodeRRSIG(msg []byte, rdata []byte, rdataStart int) (string, error) {
 }
 
 func decodeNSEC(msg []byte, rdata []byte, rdataStart int) (string, error) {
-	nextDomain, next, err := ParseDomainName(msg, rdataStart)
+	end, err := rdataEnd(msg, rdata, rdataStart)
 	if err != nil {
-		return "", fmt.Errorf("%w: NSEC next: %v", ErrRData, err)
+		return "", err
 	}
-	bitmap := msg[next : rdataStart+len(rdata)]
+	nextDomain, next, err := parseRDataName(msg, rdataStart, end, "NSEC next")
+	if err != nil {
+		return "", err
+	}
+	bitmap := msg[next:end]
 	bitmapTypes, err := decodeBitmap(bitmap)
 	if err != nil {
 		return "", fmt.Errorf("%w: NSEC bitmap: %v", ErrRData, err)
