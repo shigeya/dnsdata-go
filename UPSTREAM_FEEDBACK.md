@@ -40,8 +40,9 @@ this file is the shared catalogue of all three: a fix or feature found in
 any of them is filed here, and the decision for the other two is recorded
 with it. The `go`, `js` and `rs` columns say where the item is in each
 repository: the first release tag that contains it, `main` (on the main
-branch, not yet released), `—` (not there: the area is not ported, or a
-proposal not taken up yet), or `pending` (decided, not done). For items
+branch, not yet released), `—` (not there: the area is not ported, a
+proposal not taken up yet, or a fault that repository does not have), or
+`pending` (decided, not done). For items
 that dnsdata-go had right from the start, the `go` column is the first
 release with that code. dnsdata-js was first tagged at v0.4.0, so earlier
 work shows as v0.4.0.
@@ -62,7 +63,7 @@ work shows as v0.4.0.
 | [UF-010](#uf-010) | The "CNAME / DNAME target is empty" check never fires in Go (and dnsdata-rs): `normalizeQName("")` returns `"."`, so an empty target is chased as the root. dnsdata-js also rejects `"."`, so the siblings disagree | `verifier/alias.ts:29-31,66-68` (already rejects) | bug | fixed-upstream (dnsdata-js `54d4059`) | v0.14.0 | v0.14.0 | main |
 | [UF-011](#uf-011) | `Result.Evidence` lists the same DNSKEY / DS / RRSIG value more than once: again for every alias hop, and when two answers carry the same record (one NSEC3 denying DS at two names) | `verifier/chain.ts:458-463,501` | bug | fixed-upstream (dnsdata-js `f3235f6`) | main | main | main |
 | [UF-012](#uf-012) | The key of an RRSIG in `Evidence.RRSIGs` is `<owner>/<query type>`, not the type the RRSIG covers (an NSEC's RRSIG under `…/DS`, a CNAME's under `…/A`). Undecided: fixing it changes JSON keys | `verifier/chain.ts:461-463` | api-shape | undecided | — | — | — |
-| [UF-013](#uf-013) | A DNSKEY / CDNSKEY / DS / CDS / NSEC3 value whose key, digest or next hashed owner is empty (as the decoder presents such RDATA) encodes to no RDATA at all instead of failing; the same for any type whose registered handler rejects the value | `zone/dns_zone.ts` (`get_wire_body`) | robustness | pending | main | pending | pending |
+| [UF-013](#uf-013) | A DNSKEY / CDNSKEY / DS / CDS / NSEC3 value whose key, digest or next hashed owner is empty (as the decoder presents such RDATA) encodes to no RDATA at all instead of failing; the same for any type whose registered handler rejects the value | `zone/dns_zone.ts` (`get_wire_body`; not affected) | robustness | fixed in Go and rs; dnsdata-js not affected (`dac5f4d` pins it) | main | — | pending |
 
 UF status legend:
 
@@ -435,15 +436,19 @@ So a consumer cannot tell from the key which RRset a signature belongs to, and R
 
 ### A value its handler rejects encodes to no RDATA
 
-**TS source:** to be confirmed with the dnsdata-js fix. Go: `zone/rr.go::WireBodyWith`; dnsdata-rs: the same path in `zone`.
+**TS source:** `packages/core/src/zone/dns_zone.ts` (`ResourceRecord.get_wire_body`), which does not have the fault (see below). Go: `zone/rr.go::WireBodyWith`; dnsdata-rs: `zone/rr.rs::ResourceRecord::wire_body`.
 
 **Problem.** The RDATA decoder accepts a DNSKEY or CDNSKEY without key data, a DS or CDS without digest, and an NSEC3 without next hashed owner, and presents them as `257 3 13 `, `12345 13 2 ` and `1 0 0 - ` (nothing after the last field). The handler factories reject those values (`ParseDNSKey`, `ParseDS`, `ParseNSEC3` fail), so the record has no handler, and `WireBodyWith` then fell through to its end and returned nil without writing anything: the record encoded to no RDATA at all, not even an RDLENGTH. Decoding that empty output again fails ("rdata length 0"). Found by mutating the shared round-trip vectors (a malformed-input test in dnsdata-rs); Go and dnsdata-rs behaved the same. This continues UF-004, which made the built-in encoders fail on a malformed value; types encoded through a registered handler were left out.
 
 **Fix.** When the registry has a factory for the type, the factory rejects the value, and the record carries no received RDATA octets, `WireBodyWith` fails with `ErrRDataFormat` (`<TYPE> value does not parse: "<value>"`) and writes nothing. A record that carries the octets it was received as still writes them, as before. The presentation is unchanged: the decoder still reads such RDATA and gives the same value. No shared vector changes.
 
-**Go-side handling.** `zone/rr.go::WireBodyWith`. Test: `dnssec/handlers_test.go::TestWireBody_EmptyKeyDigestOrHashIsAnError` (DNSKEY, CDNSKEY, DS, CDS, NSEC3; it failed before the fix).
+**Go-side handling.** `zone/rr.go::WireBodyWith`. Test: `dnssec/handlers_test.go::TestWireBody_EmptyKeyDigestOrHashIsAnError` (DNSKEY, CDNSKEY, DS, CDS, NSEC3; it failed before the fix). The check covers every type with a registered factory, the zone handlers included: of the zone handler cases that dnsdata-rs compares with Go, the 43 rejected values (SSHFP with odd hex, CERT with bad base64, URI unquoted, …) now fail instead of encoding to nothing.
 
-**Tracking:** Go on main; dnsdata-js and dnsdata-rs pending.
+**dnsdata-rs:** the same check in `ResourceRecord::wire_body`; test `tests/dnssec_records.rs::wire_body_of_an_empty_key_digest_or_hash_is_an_error` (the five cases above; it failed before the fix) (dnsdata-rs `0c238e5`, on a branch to be merged into main). Its golden file of Go's zone handlers was regenerated from Go with the fix (only the 43 `error` flags changed), and the mutated round-trip vectors no longer drift on DNSKEY, DS or NSEC3.
+
+**dnsdata-js:** not affected. A handler factory there throws when it rejects a value instead of returning null, so no type with a registered factory falls through to writing nothing; the error reaches the caller of `get_wire_body`. On the five cases: the NSEC3 handler throws `DNSZonePresentationFormatError`, and the DNSKEY / CDNSKEY / DS / CDS handlers accept the empty key or digest and write back the four octets the value was read from. Test `tests/dnssec/registry.spec.ts` ("get_wire_body of an empty key, digest or next hashed owner") pins both (dnsdata-js `dac5f4d`, no source change). So the siblings still differ on those four values, though none writes an empty RDATA: dnsdata-js encodes them, Go and dnsdata-rs fail. RFC 4034 §2.1 / §5.1 give the Public Key and Digest fields no minimum length, so neither is wrong on the wire; whether to align is left open.
+
+**Tracking:** fixed in Go (on main) and dnsdata-rs (on a branch; the `rs` column becomes `main` when it is merged); dnsdata-js not affected.
 
 ---
 
