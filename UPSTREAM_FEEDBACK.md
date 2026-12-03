@@ -60,12 +60,15 @@ work shows as v0.4.0.
 | [UF-008](#uf-008) | NSEC next names and SVCB / HTTPS targets are lowercased on the wire, though neither type is on the RFC 4034 §6.2 list (RFC 6840 §5.1); signatures made by other signers over mixed-case names fail | `dnssec/nsec.ts:169`, `zone/rr/svcb_rr.ts:220`, `wire/rdata_svcb.ts:81` | bug | fixed-upstream (dnsdata-js `ec3bb61`) | v0.11.0 | v0.11.0 | main |
 | [UF-009](#uf-009) | `rdata_to_string` reads a name in RDATA past the end of the RDATA (NS / CNAME / PTR / DNAME, MX, SRV, NSEC) and slices the message without checking that the RDATA lies within it; Go panicked (NSEC next name, and RRSIG / SOA / NSEC with RDATA past the message), TS returns a wrong value or throws `RangeError` | `wire/rdata_decoder.ts:117-322` | bug | fixed-upstream (dnsdata-js `5b43e83`) | v0.13.1 | v0.11.1 | main |
 | [UF-010](#uf-010) | The "CNAME / DNAME target is empty" check never fires in Go (and dnsdata-rs): `normalizeQName("")` returns `"."`, so an empty target is chased as the root. dnsdata-js also rejects `"."`, so the siblings disagree | `verifier/alias.ts:29-31,66-68` (already rejects) | bug | fixed-upstream (dnsdata-js `54d4059`) | v0.14.0 | v0.14.0 | main |
+| [UF-011](#uf-011) | `Result.Evidence` lists the same DNSKEY / DS / RRSIG value more than once: again for every alias hop, and when two answers carry the same record (one NSEC3 denying DS at two names) | `verifier/chain.ts:458-463,501` | bug | pending | main | pending | pending |
+| [UF-012](#uf-012) | The key of an RRSIG in `Evidence.RRSIGs` is `<owner>/<query type>`, not the type the RRSIG covers (an NSEC's RRSIG under `…/DS`, a CNAME's under `…/A`). Undecided: fixing it changes JSON keys | `verifier/chain.ts:461-463` | api-shape | undecided | — | — | — |
 
 UF status legend:
 
 - `pending` — handled on the Go side; not yet addressed upstream
 - `filed` — issue / PR opened against dnsdata-js
 - `fixed-upstream` — landed in dnsdata-js; Go-side deviation note can be removed
+- `undecided` — recorded; whether to change anything is still open
 
 ## Summary — UP (proposals / port-back)
 
@@ -378,6 +381,50 @@ Whether a target of exactly `"."` (a CNAME to the root, which is legal on the wi
 **dnsdata-js:** the code already rejected, so no code change: `testdata/signed/` copied again (all nine files identical to Go's) and the vector tests check `reasonCode`; the two new cases are Bogus with `alias-target-invalid` (dnsdata-js `54d4059`, in v0.14.0). **dnsdata-rs:** the same check in `verifier/alias.rs` (an empty or `"."` target is invalid), the vectors copied, and `reasonCode` checked (dnsdata-rs `50553d6`).
 
 **Tracking:** fixed in all three: Go and dnsdata-js in v0.14.0, dnsdata-rs on main.
+
+---
+
+## UF-011
+
+### Evidence lists the same record more than once
+
+**TS source:** `packages/core/src/verifier/chain.ts:458-463` (`apply_records`) and `:501` (`push_evidence`). Go (`verifier/chain.go::applyRecords`) and dnsdata-rs (`verifier/chain.rs::apply_records`) had the same code.
+
+**Problem.** Every answer the walk loads goes through `applyRecords`, which appends the presentation value of each DNSKEY, DS and RRSIG to `Result.Evidence` without checking whether the list already holds it. The walk sees some records more than once:
+
+- Each alias hop walks again from the root (`Validate` calls `validateOneHop` per hop), so after one CNAME or DNAME hop the root, TLD and zone DNSKEY / DS RRsets and their RRSIGs are all listed twice; `Evidence.DNSKEYs["example.test."]` holds four values for a zone with two keys.
+- Within one hop, two answers can carry the same record. In an NSEC3 zone, a query for `x.wild.example.test.` denies DS at `wild.example.test.` and at `x.wild.example.test.`; both denials return the same NSEC3, and its RRSIG is listed twice.
+
+Verdicts are not affected (validation reads the zone, not the evidence), but the lists stop being RRsets (RFC 2181 §5: an RRset never holds the same record twice), and their length grows with the number of hops. `Result.Chain` already merges a zone step that an earlier hop added and skips signature checks it already holds; the evidence did not. Over the resolver/memory test hierarchy signed in eleven ways (NSEC, NSEC3, opt-out, Ed25519 / P-384 / RSA leaves, aliases, an expired leaf), 52 of 137 queries showed a repeated value, 532 extra values in all; the Result JSON of Go and dnsdata-rs was byte-for-byte the same, repeats included.
+
+**Fix.** Append a value only when the list under its key does not hold it yet, keeping the order in which values were first seen (Go `addEvidence`). A Result without repeats is unchanged. No shared vector or golden file holds evidence, so none changes; the existing evidence tests (non-empty lists, a DNSKEY from another answer kept out) are unchanged. The `MUST 5` clause of the contract says what evidence carries, not how many times, and mailsec-probe does not read the lists, so this is a bug fix, not a contract change.
+
+**Go-side handling.** `verifier/chain.go::addEvidence`, used for the three kinds. Test: `resolver/memory/alias_test.go::TestHierarchy_EvidenceHoldsEachRecordOnce` (after a wildcard CNAME hop, after a DNAME hop, one NSEC3 in two denials); it failed before the fix on all three.
+
+**Tracking:** Go on main; dnsdata-js and dnsdata-rs pending.
+
+---
+
+## UF-012
+
+### The RRSIG evidence key names the query type, not the covered type (undecided)
+
+**TS source:** `packages/core/src/verifier/chain.ts:461-463`. Go (`verifier/chain.go::applyRecords`) and dnsdata-rs (`verifier/chain.rs::apply_records`) build the key the same way.
+
+**Observation.** `Evidence.RRSIGs` is keyed by `"<owner>/<rrtype>"`, and its doc says the key keeps signatures separable per RRset. The type in the key is the type of the query whose answer carried the RRSIG, not the type the RRSIG covers. Examples from the resolver/memory test hierarchy:
+
+| Key today | RRSIG covers | Key if it named the covered type |
+|---|---|---|
+| `www.example.test./DS` | NSEC (the denial of DS at a non-cut name) | `www.example.test./NSEC` |
+| `www.example.test./MX` | NSEC (NODATA) | `www.example.test./NSEC` |
+| `alias.example.test./A` | CNAME | `alias.example.test./CNAME` |
+| `<hash>.example.test./DS` | NSEC3 | `<hash>.example.test./NSEC3` |
+
+So a consumer cannot tell from the key which RRset a signature belongs to, and RRSIGs over different RRsets at one owner, carried in answers to different queries, land under different keys. Note that a fix also merges entries: `www.example.test./DS` and `www.example.test./MX` above would become one key.
+
+**Why undecided.** A fix changes the keys of the JSON `evidence.rrsigs` object, which callers may match on, so it is a visible change of output shape. mailsec-probe, the primary consumer, does not read the evidence lists (its DESIGN only says they are forwarded), and no shared vector or golden file holds evidence. Whether to change the key, and whether that needs a minor release, is left to the owner.
+
+**Tracking:** undecided; nothing changed in any of the three.
 
 ---
 

@@ -6,6 +6,15 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Fixed
+
+- `Result.Evidence` lists each DNSKEY, DS and RRSIG value once
+  (UF-011). Before, a value was listed again for every CNAME / DNAME
+  hop (each hop walks from the root), and when two answers carried the
+  same record, such as one NSEC3 denying DS at two names. Verdicts do
+  not change; the `evidence` object of a Result that followed an alias
+  is shorter.
+
 ## [0.14.0] — 2026-12-03
 
 Released together with dnsdata-js 0.14.0: the minor version again

@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/shigeya/dnsdata-go/dnssec"
@@ -563,18 +564,29 @@ func (v *Verifier) applyRecords(records []*zone.ResourceRecord, z *dnssec.Zone, 
 		z.AddRR(rr)
 		switch rr.Type {
 		case types.TypeDNSKEY:
-			result.Evidence.DNSKEYs[rr.Label] = append(result.Evidence.DNSKEYs[rr.Label], rr.Value)
+			addEvidence(result.Evidence.DNSKEYs, rr.Label, rr.Value)
 		case types.TypeDS:
-			result.Evidence.DSes[rr.Label] = append(result.Evidence.DSes[rr.Label], rr.Value)
+			addEvidence(result.Evidence.DSes, rr.Label, rr.Value)
 		case types.TypeRRSIG:
-			key := rr.Label + "/" + qtypeMnemonic(qtype)
-			result.Evidence.RRSIGs[key] = append(result.Evidence.RRSIGs[key], rr.Value)
+			addEvidence(result.Evidence.RRSIGs, rr.Label+"/"+qtypeMnemonic(qtype), rr.Value)
 		}
 		if rr.Type == qtype && dnssec.EqualCanonicalNames(rr.Label, name) {
 			count++
 		}
 	}
 	return count
+}
+
+// addEvidence appends value to the list under key unless the list
+// already holds it. An evidence list stands for an RRset, which never
+// holds the same record twice (RFC 2181 §5), but the walk sees the same
+// record more than once: each alias hop walks again from the root, and
+// two answers can carry the same NSEC / NSEC3 and its RRSIG. UF-011.
+func addEvidence(into map[string][]string, key, value string) {
+	if slices.Contains(into[key], value) {
+		return
+	}
+	into[key] = append(into[key], value)
 }
 
 // matchKSKWithAnchors returns every DNSKEY in the root zone whose DS

@@ -3,6 +3,7 @@ package memory_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/shigeya/dnsdata-go/dnssec/signer"
@@ -105,6 +106,42 @@ func TestHierarchy_AliasVerdicts(t *testing.T) {
 			}
 			if a := res.Aliases[0]; a.Type != tc.aliasType || a.From != tc.from || a.Target != tc.target {
 				t.Errorf("alias = %+v, want %s %s → %s", a, tc.aliasType, tc.from, tc.target)
+			}
+		})
+	}
+}
+
+// UF-011: each evidence list holds a record once, though the walk sees
+// some records twice: again after an alias hop (each hop walks from the
+// root), and in two answers that carry the same NSEC3 (the denials of
+// DS at wild.example.test. and x.wild.example.test.).
+func TestHierarchy_EvidenceHoldsEachRecordOnce(t *testing.T) {
+	h := buildHierarchy(t)
+	aliases := newVerifier(t, h, newAuthority(t, h, aliasLeaf(t, h)), now)
+	n3 := buildHierarchyWith(t, &signer.NSEC3Options{})
+	nsec3 := newVerifier(t, n3, newAuthority(t, n3, n3.leaf), now)
+	cases := []struct {
+		name  string
+		v     *verifier.Verifier
+		qname string
+		qtype uint16
+	}{
+		{"after a wildcard CNAME hop", aliases, "x.sub.wc.example.test.", types.TypeTXT},
+		{"after a DNAME hop", aliases, "www.old.example.test.", types.TypeTXT},
+		{"one NSEC3 in two denials", nsec3, "x.wild.example.test.", types.TypeA},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			ev := validate(t, tc.v, tc.qname, tc.qtype).Evidence
+			if got := len(ev.DNSKEYs["example.test."]); got != 2 {
+				t.Errorf("DNSKEYs[example.test.] has %d values, want the 2 keys", got)
+			}
+			for part, lists := range map[string]map[string][]string{"dnskeys": ev.DNSKEYs, "dses": ev.DSes, "rrsigs": ev.RRSIGs} {
+				for key, values := range lists {
+					if unique := slices.Compact(slices.Sorted(slices.Values(values))); len(unique) != len(values) {
+						t.Errorf("%s[%s] has %d values, %d distinct", part, key, len(values), len(unique))
+					}
+				}
 			}
 		})
 	}
