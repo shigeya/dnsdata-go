@@ -64,6 +64,7 @@ work shows as v0.4.0.
 | [UF-011](#uf-011) | `Result.Evidence` lists the same DNSKEY / DS / RRSIG value more than once: again for every alias hop, and when two answers carry the same record (one NSEC3 denying DS at two names) | `verifier/chain.ts:458-463,501` | bug | fixed-upstream (dnsdata-js `f3235f6`) | main | main | main |
 | [UF-012](#uf-012) | The key of an RRSIG in `Evidence.RRSIGs` is `<owner>/<query type>`, not the type the RRSIG covers (an NSEC's RRSIG under `…/DS`, a CNAME's under `…/A`). Undecided: fixing it changes JSON keys | `verifier/chain.ts:461-463` | api-shape | undecided | — | — | — |
 | [UF-013](#uf-013) | A DNSKEY / CDNSKEY / DS / CDS / NSEC3 value whose key, digest or next hashed owner is empty (as the decoder presents such RDATA) encodes to no RDATA at all instead of failing; the same for any type whose registered handler rejects the value | `zone/dns_zone.ts` (`get_wire_body`; not affected) | robustness | fixed in Go and rs; dnsdata-js not affected (`dac5f4d` pins it) | main | — | pending |
+| [UF-014](#uf-014) | Domain names are presented without the RFC 1035 §5.1 escapes and read without them, so a label holding white space or `.` changes on decode → encode (and in dnsdata-rs every octet above 0x7f, which becomes U+FFFD; dnsdata-js also 0xa0). Undecided: fixing it changes presentation and JSON values of such names | `wire/dns_wire.ts` (`parse_domain_name`, `encode_domain_name`) | bug | undecided | — | — | — |
 
 UF status legend:
 
@@ -449,6 +450,38 @@ So a consumer cannot tell from the key which RRset a signature belongs to, and R
 **dnsdata-js:** not affected. A handler factory there throws when it rejects a value instead of returning null, so no type with a registered factory falls through to writing nothing; the error reaches the caller of `get_wire_body`. On the five cases: the NSEC3 handler throws `DNSZonePresentationFormatError`, and the DNSKEY / CDNSKEY / DS / CDS handlers accept the empty key or digest and write back the four octets the value was read from. Test `tests/dnssec/registry.spec.ts` ("get_wire_body of an empty key, digest or next hashed owner") pins both (dnsdata-js `dac5f4d`, no source change). So the siblings still differ on those four values, though none writes an empty RDATA: dnsdata-js encodes them, Go and dnsdata-rs fail. RFC 4034 §2.1 / §5.1 give the Public Key and Digest fields no minimum length, so neither is wrong on the wire; whether to align is left open.
 
 **Tracking:** fixed in Go (on main) and dnsdata-rs (on a branch; the `rs` column becomes `main` when it is merged); dnsdata-js not affected.
+
+---
+
+## UF-014
+
+### Domain names are neither written nor read with RFC 1035 §5.1 escapes (undecided)
+
+**TS source:** `packages/core/src/wire/dns_wire.ts` (`parse_domain_name` writes a label's octets as they are; `encode_domain_name` splits at every `.` and copies the rest). Go: `wire/name_decompress.go::ParseDomainName`, `wire/name.go::domainNameToWire`; dnsdata-rs: `wire/name_decompress.rs::parse_domain_name`, `wire/name.rs::name_octets_to_wire`.
+
+**Problem.** RFC 1035 §5.1 writes a label octet that is special in master files with a backslash: `\.` for a dot inside a label, `\X` for other special characters (`"`, `(`, `)`, `;`, `\`, and in common practice `@` and `$`), and `\DDD` for an octet that is not printable. None of the three siblings does this in either direction. The decoder writes each label octet as it is, and the name encoder splits at every `.` and copies the other octets, `\` included. So a name holding such an octet does not survive decode → encode. Measured with the NS RDATA `03 'a' <octet> 'b' 00` for each of the 256 octets (case folding aside):
+
+| Octets that change | Go | dnsdata-js | dnsdata-rs |
+|---|---|---|---|
+| white space 0x09–0x0d, 0x20: the value is cut at the white space, giving the RDATA `01 'a'`, a name with no root label | 6 | 6 | 6 |
+| `.` 0x2e: read back as two labels `a` and `b` | 1 | 1 | 1 |
+| 0xa0: dnsdata-js holds 0x80–0xff as the code points U+0080–U+00FF, and U+00A0 is white space to its value parsers | — | 1 | — |
+| 0x80–0xff: dnsdata-rs presents a name as a Rust `String` (UTF-8), so each such octet becomes U+FFFD and is encoded back as `ef bf bd` | — | — | 128 |
+| **total of 256** | **7** | **8** | **135** |
+
+Octets that are special but not white space or `.` (`"`, `(`, `;`, `\`, 0x00–0x08, 0x7f, …) survive today only because neither side escapes; written into a zone file, the same text reads differently (`;` starts a comment), and a zone-file name with an escape, such as `a\.b.`, is read as the labels `a\` and `b`. Found by mutating the shared round-trip vectors (the malformed-input test of dnsdata-rs; the mutants now drift on these names only).
+
+**Where the values show.** Every presented name: RDATA values, owner names, and the names in the `Result` JSON (`qname`, the zones of `chain`, the keys and values of `evidence`). For an octet above 0x7f the JSON already differs between the siblings: Go's `json.Marshal` writes an invalid UTF-8 octet as U+FFFD, and dnsdata-rs writes the U+FFFD of its string, so Go and dnsdata-rs agree (`"a�b."` as raw UTF-8), while dnsdata-js writes the code point (`0x80` → `c2 80`, `0xe9` → `c3 a9`).
+
+**Shared vectors.** None of the names in `testdata/` holds such an octet (`rdata_roundtrip.json`, `rdata_bounds.json`, `signed/*.zone`, `signed/cases.json`, `bind/case.example.zone`: the only `\`, `"` or `@`-like characters are in TXT / SVCB values and the RFC 3597 `\#` form). So escaping would change no shared vector and no Result JSON of the shared signed cases; only names that hold such octets change.
+
+**A fix, if taken.** Present each label octet outside 0x21–0x7e as `\DDD` and the special ones as `\X`, and read `\X` and `\DDD` in names wherever a name is parsed (the zone readers, the record values, the query name). Then all three present the same ASCII text for any name, the dnsdata-rs U+FFFD and the dnsdata-js code points both go away, and every name survives decode → encode. Character-strings (TXT and the like) are not part of this item.
+
+**dnsdata-rs and U+FFFD.** The U+FFFD of dnsdata-rs is not fixed on its own: a Rust `String` cannot hold Go's raw octets, so the only way to present the same text is the escaped form above. Until this item is decided, dnsdata-rs replaces each octet above 0x7f in a presented name with U+FFFD, which matches Go's JSON but not Go's presentation string or wire.
+
+**Why undecided.** A fix changes presentation strings and JSON values of the names that hold such octets, and makes `\` mean an escape in names that callers pass in. Whether and when to change it is left to the owner.
+
+**Tracking:** undecided; nothing changed in any of the three.
 
 ---
 
