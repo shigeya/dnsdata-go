@@ -62,7 +62,7 @@ work shows as v0.4.0.
 | [UF-009](#uf-009) | `rdata_to_string` reads a name in RDATA past the end of the RDATA (NS / CNAME / PTR / DNAME, MX, SRV, NSEC) and slices the message without checking that the RDATA lies within it; Go panicked (NSEC next name, and RRSIG / SOA / NSEC with RDATA past the message), TS returns a wrong value or throws `RangeError` | `wire/rdata_decoder.ts:117-322` | bug | fixed-upstream (dnsdata-js `5b43e83`) | v0.13.1 | v0.11.1 | main |
 | [UF-010](#uf-010) | The "CNAME / DNAME target is empty" check never fires in Go (and dnsdata-rs): `normalizeQName("")` returns `"."`, so an empty target is chased as the root. dnsdata-js also rejects `"."`, so the siblings disagree | `verifier/alias.ts:29-31,66-68` (already rejects) | bug | fixed-upstream (dnsdata-js `54d4059`) | v0.14.0 | v0.14.0 | main |
 | [UF-011](#uf-011) | `Result.Evidence` lists the same DNSKEY / DS / RRSIG value more than once: again for every alias hop, and when two answers carry the same record (one NSEC3 denying DS at two names) | `verifier/chain.ts:458-463,501` | bug | fixed-upstream (dnsdata-js `f3235f6`) | main | main | main |
-| [UF-012](#uf-012) | The key of an RRSIG in `Evidence.RRSIGs` is `<owner>/<query type>`, not the type the RRSIG covers (an NSEC's RRSIG under `…/DS`, a CNAME's under `…/A`). Fixed: the key names the covered type, which changes JSON keys | `verifier/chain.ts:461-463` | api-shape | pending | main | pending | pending |
+| [UF-012](#uf-012) | The key of an RRSIG in `Evidence.RRSIGs` is `<owner>/<query type>`, not the type the RRSIG covers (an NSEC's RRSIG under `…/DS`, a CNAME's under `…/A`). Fixed: the key names the covered type, which changes JSON keys | `verifier/chain.ts:461-463` | api-shape | fixed-upstream (dnsdata-js `f75801e`) | main | main | pending |
 | [UF-013](#uf-013) | A DNSKEY / CDNSKEY / DS / CDS / NSEC3 value whose key, digest or next hashed owner is empty (as the decoder presents such RDATA) encodes to no RDATA at all instead of failing; the same for any type whose registered handler rejects the value | `zone/dns_zone.ts` (`get_wire_body`; not affected) | robustness | fixed in Go and rs; dnsdata-js not affected (`dac5f4d` pins it) | main | — | pending |
 | [UF-014](#uf-014) | Domain names are presented without the RFC 1035 §5.1 escapes and read without them, so a label holding white space or `.` changes on decode → encode (and in dnsdata-rs every octet above 0x7f, which becomes U+FFFD; dnsdata-js also 0xa0). Undecided: fixing it changes presentation and JSON values of such names | `wire/dns_wire.ts` (`parse_domain_name`, `encode_domain_name`) | bug | undecided | — | — | — |
 
@@ -433,7 +433,9 @@ So a consumer cannot tell from the key which RRset a signature belongs to, and R
 
 **Go-side handling.** `verifier/chain.go::applyRecords` with `rrsigCoveredMnemonic`. Test: `resolver/memory/alias_test.go::TestHierarchy_EvidenceRRSIGKeyNamesTheCoveredType` (a CNAME answer, NODATA and no-DS proven by NSEC, NXDOMAIN proven by NSEC3; every value's first field must equal the type in its key; all four failed before the fix).
 
-**Tracking:** Go on main; dnsdata-js and dnsdata-rs pending.
+**dnsdata-js:** `rrsig_covered_mnemonic` in `verifier/chain.ts`; test `tests/resolver/memory/alias.spec.ts` ("the RRSIG evidence key names the covered type", the same four cases; all four failed before the fix) (dnsdata-js `f75801e`). **dnsdata-rs:** `rrsig_covered_name` in `verifier/chain.rs`; test `tests/resolver_memory_signed.rs::evidence_rrsig_key_names_the_covered_type` (dnsdata-rs `9e5e51d`, on a branch to be merged into main). With both fixed, the Result JSON of Go and dnsdata-rs is still byte-for-byte the same over the 137 signed-hierarchy queries of UF-011.
+
+**Tracking:** fixed in Go and dnsdata-js (on main) and dnsdata-rs (on a branch; the `rs` column becomes `main` when it is merged).
 
 ---
 
