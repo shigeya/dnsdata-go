@@ -87,11 +87,11 @@ func TestValidate_Wildcard_Secure(t *testing.T) {
 	leaf.addSignedRR(t, "example.com.", 300, types.TypeNSEC, "z.example.com. NS SOA RRSIG NSEC", inception, expire)
 
 	resp := map[lookupKey][]*zone.ResourceRecord{
-		{".", types.TypeDNSKEY}:                rrsetWithSigs(root.z, ".", types.TypeDNSKEY),
-		{"com.", types.TypeDS}:                 rrsetWithSigs(root.z, "com.", types.TypeDS),
-		{"com.", types.TypeDNSKEY}:             rrsetWithSigs(com.z, "com.", types.TypeDNSKEY),
-		{"example.com.", types.TypeDS}:         rrsetWithSigs(com.z, "example.com.", types.TypeDS),
-		{"example.com.", types.TypeDNSKEY}:     rrsetWithSigs(leaf.z, "example.com.", types.TypeDNSKEY),
+		{".", types.TypeDNSKEY}:            rrsetWithSigs(root.z, ".", types.TypeDNSKEY),
+		{"com.", types.TypeDS}:             rrsetWithSigs(root.z, "com.", types.TypeDS),
+		{"com.", types.TypeDNSKEY}:         rrsetWithSigs(com.z, "com.", types.TypeDNSKEY),
+		{"example.com.", types.TypeDS}:     rrsetWithSigs(com.z, "example.com.", types.TypeDS),
+		{"example.com.", types.TypeDNSKEY}: rrsetWithSigs(leaf.z, "example.com.", types.TypeDNSKEY),
 		// Real DNS returns the synthesised A + its RRSIG + the NSEC
 		// proving non-existence. Bundle all three.
 		{"foo.example.com.", types.TypeA}: append(

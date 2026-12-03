@@ -189,4 +189,3 @@ func (c *Client) sendOne(ctx context.Context, url string, query []byte) ([]byte,
 	}
 	return body, nil
 }
-

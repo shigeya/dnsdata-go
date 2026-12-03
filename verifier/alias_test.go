@@ -29,18 +29,18 @@ func TestValidate_CNAME_Secure(t *testing.T) {
 	leaf.addSignedRR(t, "host.example.com.", 300, types.TypeA, "192.0.2.10", inception, expire)
 
 	resp := map[lookupKey][]*zone.ResourceRecord{
-		{".", types.TypeDNSKEY}:                rrsetWithSigs(root.z, ".", types.TypeDNSKEY),
-		{"com.", types.TypeDS}:                 rrsetWithSigs(root.z, "com.", types.TypeDS),
-		{"com.", types.TypeDNSKEY}:             rrsetWithSigs(com.z, "com.", types.TypeDNSKEY),
-		{"example.com.", types.TypeDS}:         rrsetWithSigs(com.z, "example.com.", types.TypeDS),
-		{"example.com.", types.TypeDNSKEY}:     rrsetWithSigs(leaf.z, "example.com.", types.TypeDNSKEY),
+		{".", types.TypeDNSKEY}:            rrsetWithSigs(root.z, ".", types.TypeDNSKEY),
+		{"com.", types.TypeDS}:             rrsetWithSigs(root.z, "com.", types.TypeDS),
+		{"com.", types.TypeDNSKEY}:         rrsetWithSigs(com.z, "com.", types.TypeDNSKEY),
+		{"example.com.", types.TypeDS}:     rrsetWithSigs(com.z, "example.com.", types.TypeDS),
+		{"example.com.", types.TypeDNSKEY}: rrsetWithSigs(leaf.z, "example.com.", types.TypeDNSKEY),
 		// Querying www/A returns the CNAME (real DNS folds it into the
 		// answer section). loadRecords adds it to the zone for our
 		// CNAME-detection step.
-		{"www.example.com.", types.TypeA}:      rrsetWithSigs(leaf.z, "www.example.com.", types.TypeCNAME),
-		{"host.example.com.", types.TypeA}:     rrsetWithSigs(leaf.z, "host.example.com.", types.TypeA),
-		{"www.example.com.", types.TypeDS}:     nil,
-		{"host.example.com.", types.TypeDS}:    nil,
+		{"www.example.com.", types.TypeA}:   rrsetWithSigs(leaf.z, "www.example.com.", types.TypeCNAME),
+		{"host.example.com.", types.TypeA}:  rrsetWithSigs(leaf.z, "host.example.com.", types.TypeA),
+		{"www.example.com.", types.TypeDS}:  nil,
+		{"host.example.com.", types.TypeDS}: nil,
 	}
 	v, _ := verifier.NewVerifier(
 		verifier.WithResolver(&mockResolver{responses: resp}),
@@ -272,11 +272,11 @@ func TestValidate_DNAME_Synthesised(t *testing.T) {
 	leaf.addSignedRR(t, "foo.also.example.com.", 300, types.TypeA, "192.0.2.40", inception, expire)
 
 	resp := map[lookupKey][]*zone.ResourceRecord{
-		{".", types.TypeDNSKEY}:                 rrsetWithSigs(root.z, ".", types.TypeDNSKEY),
-		{"com.", types.TypeDS}:                  rrsetWithSigs(root.z, "com.", types.TypeDS),
-		{"com.", types.TypeDNSKEY}:              rrsetWithSigs(com.z, "com.", types.TypeDNSKEY),
-		{"example.com.", types.TypeDS}:          rrsetWithSigs(com.z, "example.com.", types.TypeDS),
-		{"example.com.", types.TypeDNSKEY}:      rrsetWithSigs(leaf.z, "example.com.", types.TypeDNSKEY),
+		{".", types.TypeDNSKEY}:            rrsetWithSigs(root.z, ".", types.TypeDNSKEY),
+		{"com.", types.TypeDS}:             rrsetWithSigs(root.z, "com.", types.TypeDS),
+		{"com.", types.TypeDNSKEY}:         rrsetWithSigs(com.z, "com.", types.TypeDNSKEY),
+		{"example.com.", types.TypeDS}:     rrsetWithSigs(com.z, "example.com.", types.TypeDS),
+		{"example.com.", types.TypeDNSKEY}: rrsetWithSigs(leaf.z, "example.com.", types.TypeDNSKEY),
 		// Querying foo.sub.example.com./A returns the DNAME at sub.
 		{"foo.sub.example.com.", types.TypeA}:   rrsetWithSigs(leaf.z, "sub.example.com.", types.TypeDNAME),
 		{"foo.sub.example.com.", types.TypeDS}:  nil,

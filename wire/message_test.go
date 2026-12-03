@@ -16,12 +16,12 @@ import (
 func buildResponseAH(t *testing.T, qname string, qtype uint16, ansName string, ansType uint16, ttl uint32, rdata []byte) []byte {
 	t.Helper()
 	var b wire.Builder
-	b.AppendUint16(0x4242)             // ID
-	b.AppendUint16(0x8180)             // flags: QR=1, RD=1, RA=1
-	b.AppendUint16(1)                  // QDCOUNT
-	b.AppendUint16(1)                  // ANCOUNT
-	b.AppendUint16(0)                  // NSCOUNT
-	b.AppendUint16(0)                  // ARCOUNT
+	b.AppendUint16(0x4242) // ID
+	b.AppendUint16(0x8180) // flags: QR=1, RD=1, RA=1
+	b.AppendUint16(1)      // QDCOUNT
+	b.AppendUint16(1)      // ANCOUNT
+	b.AppendUint16(0)      // NSCOUNT
+	b.AppendUint16(0)      // ARCOUNT
 	q, err := wire.DomainNameToWire(qname)
 	if err != nil {
 		t.Fatalf("DomainNameToWire(qname): %v", err)

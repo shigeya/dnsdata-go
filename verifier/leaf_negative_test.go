@@ -35,13 +35,13 @@ func TestValidate_SecureNoData_NSEC(t *testing.T) {
 	leaf.addSignedRR(t, "www.example.com.", 300, types.TypeNSEC, "z.example.com. A RRSIG NSEC", inception, expire)
 
 	resp := map[lookupKey][]*zone.ResourceRecord{
-		{".", types.TypeDNSKEY}:               rrsetWithSigs(root.z, ".", types.TypeDNSKEY),
-		{"com.", types.TypeDS}:                rrsetWithSigs(root.z, "com.", types.TypeDS),
-		{"com.", types.TypeDNSKEY}:            rrsetWithSigs(com.z, "com.", types.TypeDNSKEY),
-		{"example.com.", types.TypeDS}:        rrsetWithSigs(com.z, "example.com.", types.TypeDS),
-		{"example.com.", types.TypeDNSKEY}:    rrsetWithSigs(leaf.z, "example.com.", types.TypeDNSKEY),
-		{"www.example.com.", types.TypeAAAA}:  rrsetWithSigs(leaf.z, "www.example.com.", types.TypeNSEC),
-		{"www.example.com.", types.TypeDS}:    nil,
+		{".", types.TypeDNSKEY}:              rrsetWithSigs(root.z, ".", types.TypeDNSKEY),
+		{"com.", types.TypeDS}:               rrsetWithSigs(root.z, "com.", types.TypeDS),
+		{"com.", types.TypeDNSKEY}:           rrsetWithSigs(com.z, "com.", types.TypeDNSKEY),
+		{"example.com.", types.TypeDS}:       rrsetWithSigs(com.z, "example.com.", types.TypeDS),
+		{"example.com.", types.TypeDNSKEY}:   rrsetWithSigs(leaf.z, "example.com.", types.TypeDNSKEY),
+		{"www.example.com.", types.TypeAAAA}: rrsetWithSigs(leaf.z, "www.example.com.", types.TypeNSEC),
+		{"www.example.com.", types.TypeDS}:   nil,
 	}
 	resolver := &mockResolver{responses: resp}
 	v, _ := verifier.NewVerifier(
@@ -146,13 +146,13 @@ func TestValidate_SecureNoData_NSEC3(t *testing.T) {
 	leaf.addSignedRR(t, ownerName, 3600, types.TypeNSEC3, nsec3RData, inception, expire)
 
 	resp := map[lookupKey][]*zone.ResourceRecord{
-		{".", types.TypeDNSKEY}:               rrsetWithSigs(root.z, ".", types.TypeDNSKEY),
-		{"com.", types.TypeDS}:                rrsetWithSigs(root.z, "com.", types.TypeDS),
-		{"com.", types.TypeDNSKEY}:            rrsetWithSigs(com.z, "com.", types.TypeDNSKEY),
-		{"example.com.", types.TypeDS}:        rrsetWithSigs(com.z, "example.com.", types.TypeDS),
-		{"example.com.", types.TypeDNSKEY}:    rrsetWithSigs(leaf.z, "example.com.", types.TypeDNSKEY),
-		{"www.example.com.", types.TypeAAAA}:  rrsetWithSigs(leaf.z, ownerName, types.TypeNSEC3),
-		{"www.example.com.", types.TypeDS}:    nil,
+		{".", types.TypeDNSKEY}:              rrsetWithSigs(root.z, ".", types.TypeDNSKEY),
+		{"com.", types.TypeDS}:               rrsetWithSigs(root.z, "com.", types.TypeDS),
+		{"com.", types.TypeDNSKEY}:           rrsetWithSigs(com.z, "com.", types.TypeDNSKEY),
+		{"example.com.", types.TypeDS}:       rrsetWithSigs(com.z, "example.com.", types.TypeDS),
+		{"example.com.", types.TypeDNSKEY}:   rrsetWithSigs(leaf.z, "example.com.", types.TypeDNSKEY),
+		{"www.example.com.", types.TypeAAAA}: rrsetWithSigs(leaf.z, ownerName, types.TypeNSEC3),
+		{"www.example.com.", types.TypeDS}:   nil,
 	}
 	resolver := &mockResolver{responses: resp}
 	v, _ := verifier.NewVerifier(
@@ -279,13 +279,13 @@ func TestValidate_Indeterminate_NoProof(t *testing.T) {
 	addAndSignDS(t, com, "example.com.", leaf.key, inception, expire)
 
 	resp := map[lookupKey][]*zone.ResourceRecord{
-		{".", types.TypeDNSKEY}:               rrsetWithSigs(root.z, ".", types.TypeDNSKEY),
-		{"com.", types.TypeDS}:                rrsetWithSigs(root.z, "com.", types.TypeDS),
-		{"com.", types.TypeDNSKEY}:            rrsetWithSigs(com.z, "com.", types.TypeDNSKEY),
-		{"example.com.", types.TypeDS}:        rrsetWithSigs(com.z, "example.com.", types.TypeDS),
-		{"example.com.", types.TypeDNSKEY}:    rrsetWithSigs(leaf.z, "example.com.", types.TypeDNSKEY),
-		{"www.example.com.", types.TypeAAAA}:  nil,
-		{"www.example.com.", types.TypeDS}:    nil,
+		{".", types.TypeDNSKEY}:              rrsetWithSigs(root.z, ".", types.TypeDNSKEY),
+		{"com.", types.TypeDS}:               rrsetWithSigs(root.z, "com.", types.TypeDS),
+		{"com.", types.TypeDNSKEY}:           rrsetWithSigs(com.z, "com.", types.TypeDNSKEY),
+		{"example.com.", types.TypeDS}:       rrsetWithSigs(com.z, "example.com.", types.TypeDS),
+		{"example.com.", types.TypeDNSKEY}:   rrsetWithSigs(leaf.z, "example.com.", types.TypeDNSKEY),
+		{"www.example.com.", types.TypeAAAA}: nil,
+		{"www.example.com.", types.TypeDS}:   nil,
 	}
 	resolver := &mockResolver{responses: resp}
 	v, _ := verifier.NewVerifier(

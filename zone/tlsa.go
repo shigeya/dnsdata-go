@@ -18,10 +18,10 @@ import (
 type TLSA struct {
 	rr *ResourceRecord
 
-	Usage                       uint8
-	Selector                    uint8
-	MatchingType                uint8
-	CertificateAssociationData  []byte
+	Usage                      uint8
+	Selector                   uint8
+	MatchingType               uint8
+	CertificateAssociationData []byte
 }
 
 // tlsaValueRE captures the four TLSA / SMIMEA presentation-form fields.

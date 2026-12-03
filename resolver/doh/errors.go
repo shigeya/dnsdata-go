@@ -25,5 +25,4 @@ var (
 	// ErrUnexpectedContentType is returned when a provider answered
 	// with a Content-Type other than `application/dns-message`.
 	ErrUnexpectedContentType = errors.New("doh: unexpected content type")
-
 )

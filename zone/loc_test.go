@@ -91,7 +91,7 @@ func TestParseLOC_SouthEast(t *testing.T) {
 func TestParseLOC_Malformed(t *testing.T) {
 	for _, v := range []string{
 		"",
-		"42 N 71 W", // missing altitude
+		"42 N 71 W",    // missing altitude
 		"42 X 71 W 0m", // bad direction
 	} {
 		if _, err := zone.ParseLOC(nil, v); !errors.Is(err, zone.ErrPresentationFormat) {

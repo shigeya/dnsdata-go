@@ -3,7 +3,7 @@
 // Secure / Insecure / Bogus / Indeterminate, and surfaces the raw
 // evidence (DS / DNSKEY / RRSIG records) used along the way.
 //
-// Architecture
+// # Architecture
 //
 // The chain walker is intentionally decoupled from any specific
 // transport. A caller-supplied [Resolver] returns the records for a
@@ -13,7 +13,7 @@
 // the same Verifier can be driven by DoH (resolver/doh), authoritative
 // queries (resolver/auth, future), or any in-memory test fixture.
 //
-// Scope
+// # Scope
 //
 // v0.1.0 ships positive validation: every zone on the path from root
 // to qname has a usable DNSKEY rrset and the qname's RRset is signed

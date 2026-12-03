@@ -188,14 +188,14 @@ func buildChain(t *testing.T) (*mockResolver, *dnssec.RootAnchors) {
 	leaf.addSignedRR(t, "example.com.", 300, types.TypeA, "192.0.2.1", inception, expire)
 
 	resp := map[lookupKey][]*zone.ResourceRecord{
-		{".", types.TypeDNSKEY}:               rrsetWithSigs(root.z, ".", types.TypeDNSKEY),
-		{"com.", types.TypeDS}:                rrsetWithSigs(root.z, "com.", types.TypeDS),
-		{"com.", types.TypeDNSKEY}:            rrsetWithSigs(com.z, "com.", types.TypeDNSKEY),
-		{"example.com.", types.TypeDS}:        rrsetWithSigs(com.z, "example.com.", types.TypeDS),
-		{"example.com.", types.TypeDNSKEY}:    rrsetWithSigs(leaf.z, "example.com.", types.TypeDNSKEY),
-		{"example.com.", types.TypeA}:         rrsetWithSigs(leaf.z, "example.com.", types.TypeA),
-		{"www.example.com.", types.TypeA}:     rrsetWithSigs(leaf.z, "www.example.com.", types.TypeA),
-		{"www.example.com.", types.TypeDS}:    nil, // not a zone cut
+		{".", types.TypeDNSKEY}:            rrsetWithSigs(root.z, ".", types.TypeDNSKEY),
+		{"com.", types.TypeDS}:             rrsetWithSigs(root.z, "com.", types.TypeDS),
+		{"com.", types.TypeDNSKEY}:         rrsetWithSigs(com.z, "com.", types.TypeDNSKEY),
+		{"example.com.", types.TypeDS}:     rrsetWithSigs(com.z, "example.com.", types.TypeDS),
+		{"example.com.", types.TypeDNSKEY}: rrsetWithSigs(leaf.z, "example.com.", types.TypeDNSKEY),
+		{"example.com.", types.TypeA}:      rrsetWithSigs(leaf.z, "example.com.", types.TypeA),
+		{"www.example.com.", types.TypeA}:  rrsetWithSigs(leaf.z, "www.example.com.", types.TypeA),
+		{"www.example.com.", types.TypeDS}: nil, // not a zone cut
 	}
 	return &mockResolver{responses: resp}, makeTrustAnchor(t, root.key)
 }
@@ -394,14 +394,14 @@ func TestValidate_Secure_DescendsAcrossEmptyNonTerminal_DeepLeaf(t *testing.T) {
 	wideAdJp.addSignedRR(t, "sfc.wide.ad.jp.", 300, types.TypeA, "192.0.2.7", inception, expire)
 
 	resp := map[lookupKey][]*zone.ResourceRecord{
-		{".", types.TypeDNSKEY}:               rrsetWithSigs(root.z, ".", types.TypeDNSKEY),
-		{"jp.", types.TypeDS}:                 rrsetWithSigs(root.z, "jp.", types.TypeDS),
-		{"jp.", types.TypeDNSKEY}:             rrsetWithSigs(jp.z, "jp.", types.TypeDNSKEY),
-		{"ad.jp.", types.TypeDS}:              nil,
-		{"wide.ad.jp.", types.TypeDS}:         rrsetWithSigs(jp.z, "wide.ad.jp.", types.TypeDS),
-		{"wide.ad.jp.", types.TypeDNSKEY}:     rrsetWithSigs(wideAdJp.z, "wide.ad.jp.", types.TypeDNSKEY),
-		{"sfc.wide.ad.jp.", types.TypeDS}:     nil,
-		{"sfc.wide.ad.jp.", types.TypeA}:      rrsetWithSigs(wideAdJp.z, "sfc.wide.ad.jp.", types.TypeA),
+		{".", types.TypeDNSKEY}:           rrsetWithSigs(root.z, ".", types.TypeDNSKEY),
+		{"jp.", types.TypeDS}:             rrsetWithSigs(root.z, "jp.", types.TypeDS),
+		{"jp.", types.TypeDNSKEY}:         rrsetWithSigs(jp.z, "jp.", types.TypeDNSKEY),
+		{"ad.jp.", types.TypeDS}:          nil,
+		{"wide.ad.jp.", types.TypeDS}:     rrsetWithSigs(jp.z, "wide.ad.jp.", types.TypeDS),
+		{"wide.ad.jp.", types.TypeDNSKEY}: rrsetWithSigs(wideAdJp.z, "wide.ad.jp.", types.TypeDNSKEY),
+		{"sfc.wide.ad.jp.", types.TypeDS}: nil,
+		{"sfc.wide.ad.jp.", types.TypeA}:  rrsetWithSigs(wideAdJp.z, "sfc.wide.ad.jp.", types.TypeA),
 	}
 	resolver := &mockResolver{responses: resp}
 	v, _ := verifier.NewVerifier(

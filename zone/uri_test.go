@@ -39,11 +39,11 @@ func TestParseURI_FTP(t *testing.T) {
 func TestParseURI_Malformed(t *testing.T) {
 	for _, v := range []string{
 		"",
-		`10 1 http://example.com`,           // missing quotes
-		`10 "http://example.com"`,           // missing weight
-		`abc 1 "http://example.com"`,        // priority not numeric
-		`10 abc "http://example.com"`,       // weight not numeric
-		`70000 1 "http://example.com"`,      // priority overflows uint16
+		`10 1 http://example.com`,      // missing quotes
+		`10 "http://example.com"`,      // missing weight
+		`abc 1 "http://example.com"`,   // priority not numeric
+		`10 abc "http://example.com"`,  // weight not numeric
+		`70000 1 "http://example.com"`, // priority overflows uint16
 	} {
 		if _, err := zone.ParseURI(nil, v); !errors.Is(err, zone.ErrPresentationFormat) {
 			t.Errorf("ParseURI(%q) err = %v, want ErrPresentationFormat", v, err)

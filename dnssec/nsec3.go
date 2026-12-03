@@ -182,7 +182,6 @@ func (n *NSEC3) ProvesNoDS() bool {
 	return hasNS && !hasDS && !hasSOA
 }
 
-
 // ComputeNSEC3Hash hashes name per RFC 5155 §5 with the given salt and
 // iteration count.
 //

@@ -136,10 +136,10 @@ func TestRDataToString_SRV(t *testing.T) {
 func TestRDataToString_CAA(t *testing.T) {
 	tag := "issue"
 	value := "letsencrypt.org"
-	rdata := []byte{0}                       // flags
-	rdata = append(rdata, byte(len(tag)))    // tag length
-	rdata = append(rdata, []byte(tag)...)    // tag
-	rdata = append(rdata, []byte(value)...)  // value (rest of rdata)
+	rdata := []byte{0}                      // flags
+	rdata = append(rdata, byte(len(tag)))   // tag length
+	rdata = append(rdata, []byte(tag)...)   // tag
+	rdata = append(rdata, []byte(value)...) // value (rest of rdata)
 	got, err := wire.RDataToString(nil, types.TypeCAA, rdata, 0)
 	if err != nil {
 		t.Fatalf("RDataToString: %v", err)
@@ -151,12 +151,12 @@ func TestRDataToString_CAA(t *testing.T) {
 
 func TestRDataToString_NSEC3(t *testing.T) {
 	rdata := []byte{}
-	rdata = append(rdata, 1)   // hash algo (SHA-1)
-	rdata = append(rdata, 0)   // flags
+	rdata = append(rdata, 1)                         // hash algo (SHA-1)
+	rdata = append(rdata, 0)                         // flags
 	rdata = binary.BigEndian.AppendUint16(rdata, 10) // iterations
-	rdata = append(rdata, 2)   // salt length
+	rdata = append(rdata, 2)                         // salt length
 	rdata = append(rdata, 0xAA, 0xBB)
-	rdata = append(rdata, 20)  // next-hash length (SHA-1 = 20 bytes)
+	rdata = append(rdata, 20) // next-hash length (SHA-1 = 20 bytes)
 	for i := 0; i < 20; i++ {
 		rdata = append(rdata, byte(i))
 	}

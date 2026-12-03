@@ -171,7 +171,7 @@ func TestNSEC3_CoversHash(t *testing.T) {
 	// Hash strictly between owner (01 00 …) and next is "covered".
 	inside := append([]byte(nil), next...)
 	inside[len(inside)-1]-- // one byte less than next
-	if !tBytes(t,inside).between(owner, next) {
+	if !tBytes(t, inside).between(owner, next) {
 		t.Logf("self-check: inside %x is between owner %x and next %x", inside, owner, next)
 	}
 	if !n.CoversHash(owner, inside) {
