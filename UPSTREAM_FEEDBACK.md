@@ -530,7 +530,7 @@ Wrapping the inner error with `%w` alone would go too far the other way: the HTT
 
 **Go-side handling.** `dnssec/rrsig.go` (`rrsigLabels` beside `NewRRSig`). Test `dnssec/rrsig_test.go::TestNewRRSig_LabelsFollowRFC4034`: Labels of `.`, `example.`, `www.example.`, `*.example.`, `*.a.example.` (0, 1, 2, 1, 2), and an RRSIG that `SignRR` makes at `*.example.` verifies the synthesised `x.example./A`; it failed before the fix on the root, both wildcards and the verification. `verifier/wildcard_test.go` overrides Labels and passes unchanged.
 
-**dnsdata-js:** the same in `dnssec/rrsig.ts`; test `tests/dnssec/dnssec_zone.spec.ts` ("RRSig Labels when signing", the same cases; four failed before the fix); CHANGELOG Fixed.
+**dnsdata-js:** the same in `dnssec/rrsig.ts`; test `tests/dnssec/dnssec_zone.spec.ts` ("RRSig Labels when signing", the same cases; four failed before the fix) (dnsdata-js `3a19c8e`); CHANGELOG Fixed.
 
 **dnsdata-rs:** not affected (`Rrsig::new` follows the RFC).
 
