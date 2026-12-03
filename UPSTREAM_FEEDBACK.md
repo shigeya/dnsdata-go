@@ -59,7 +59,7 @@ work shows as v0.4.0.
 | [UF-007](#uf-007) | DNAME answers and alias answers from recursive resolvers are Bogus; wildcard NODATA and empty non-terminals are not proven as NODATA | `verifier/chain.ts:272,363`, `verifier/leaf_negative.ts` | bug | fixed-upstream (dnsdata-js `110e51e`) | v0.8.0 | v0.8.0 | main |
 | [UF-008](#uf-008) | NSEC next names and SVCB / HTTPS targets are lowercased on the wire, though neither type is on the RFC 4034 §6.2 list (RFC 6840 §5.1); signatures made by other signers over mixed-case names fail | `dnssec/nsec.ts:169`, `zone/rr/svcb_rr.ts:220`, `wire/rdata_svcb.ts:81` | bug | fixed-upstream (dnsdata-js `ec3bb61`) | v0.11.0 | v0.11.0 | main |
 | [UF-009](#uf-009) | `rdata_to_string` reads a name in RDATA past the end of the RDATA (NS / CNAME / PTR / DNAME, MX, SRV, NSEC) and slices the message without checking that the RDATA lies within it; Go panicked (NSEC next name, and RRSIG / SOA / NSEC with RDATA past the message), TS returns a wrong value or throws `RangeError` | `wire/rdata_decoder.ts:117-322` | bug | fixed-upstream (dnsdata-js `5b43e83`) | v0.13.1 | v0.11.1 | main |
-| [UF-010](#uf-010) | The "CNAME / DNAME target is empty" check never fires in Go (and dnsdata-rs): `normalizeQName("")` returns `"."`, so an empty target is chased as the root. dnsdata-js also rejects `"."`, so the siblings disagree | `verifier/alias.ts:29-31,66-68` (already rejects) | bug | pending | main | pending | pending |
+| [UF-010](#uf-010) | The "CNAME / DNAME target is empty" check never fires in Go (and dnsdata-rs): `normalizeQName("")` returns `"."`, so an empty target is chased as the root. dnsdata-js also rejects `"."`, so the siblings disagree | `verifier/alias.ts:29-31,66-68` (already rejects) | bug | pending | main | v0.14.0 | pending |
 
 UF status legend:
 
@@ -91,8 +91,8 @@ UF status legend:
 | [UP-018](#up-018) | NSEC3 signing (RFC 5155 §7.1; RFC 9276 profile by default, salt / iterations / opt-out as options) and NSEC3 proofs from the in-memory authority (§7.2) | `dnssec/signer/nsec3.go`, `resolver/memory/nsec3.go` | landed-upstream (dnsdata-js `0e76011`) | v0.8.0 | v0.8.0 | main (memory proofs only) |
 | [UP-019](#up-019) | DNS-over-TLS client (RFC 7858, RFC 8310 strict authentication) sharing the stream framing with the auth client | `resolver/dot/`, `resolver/internal/{stream,message}` | landed-upstream (dnsdata-js `b338bc2`) | v0.8.0 | v0.8.0 | — |
 | [UP-020](#up-020) | `dnsview` diagnostic command: validate queries against one server and print each `Result` as a JSON line | `cmd/dnsview/` | landed-upstream (dnsdata-js `c0f3622`) | v0.9.0 | v0.9.0 | — |
-| [UP-021](#up-021) | OPKEY RDATA (`draft-shigeya-dns-opkey`) on the TLSA codec. (A) the OPKEY RR type (`types.OPKEYType` and the mnemonic): withdrawn, since draft -01 dropped the OPKEY RR; removed from Go on main. (B) usable-record predicate, strict constructor, TLSA RRset as OPKEY, SPKI matching: kept | `zone/opkey.go` (B); `types/opkey.go` (A, removed) | (A) withdrawn; (B) Go only | v0.12.0 ((A) removed on main) | — | main ((B) only; (A) removed) |
-| [UP-022](#up-022) | UDP retransmission in the auth client: N attempts per server on one socket with the same ID, per-attempt timeout, stray datagrams skipped, context bounds the whole query | `resolver/auth/udp.go`, `resolver/auth/client.go` | proposed | v0.13.0 | — | — |
+| [UP-021](#up-021) | OPKEY RDATA (`draft-shigeya-dns-opkey`) on the TLSA codec. (A) the OPKEY RR type (`types.OPKEYType` and the mnemonic): withdrawn, since draft -01 dropped the OPKEY RR; removed from Go on main. (B) usable-record predicate, strict constructor, TLSA RRset as OPKEY, SPKI matching: kept | `zone/opkey.go` (B); `types/opkey.go` (A, removed) | (A) withdrawn; (B) Go only | v0.12.0 ((A) removed on main) | — (out of scope: (A) withdrawn, (B) not ported) | main ((B) only; (A) removed) |
+| [UP-022](#up-022) | UDP retransmission in the auth client: N attempts per server on one socket with the same ID, per-attempt timeout, stray datagrams skipped, context bounds the whole query | `resolver/auth/udp.go`, `resolver/auth/client.go` | in-progress | v0.13.0 | v0.14.0 | — |
 
 UP status legend:
 
@@ -375,7 +375,7 @@ Whether a target of exactly `"."` (a CNAME to the root, which is legal on the wi
 
 **Go-side handling.** Fixed on main for v0.14.0 (a public verdict changes, so a minor release): `verifier/alias.go::isInvalidAliasTarget`, used by `tryCNAME` and `tryDNAME`. Tests: `verifier/reason_test.go` (empty, blank and root CNAME; empty and root DNAME). Shared vectors: `testdata/signed/` gains `toroot.example.test. CNAME .` and `dn.example.test. DNAME .`, and `cases.json` gains two cases (`toroot.example.test./A`, `x.dn.example.test./A`) that expect `bogus` with the new optional `reasonCode` field `alias-target-invalid`. Before the fix Go gave `secure-nodata` and `indeterminate` for them. The zones were regenerated, so every signature in `testdata/signed/` changed: the siblings copy the whole directory again and check `reasonCode` where a case gives it.
 
-**dnsdata-js:** the code already rejects; copy `testdata/signed/` and check `reasonCode` in the vector tests. **dnsdata-rs:** apply the same check in `verifier/alias.rs`, copy the vectors, and check `reasonCode`.
+**dnsdata-js:** the code already rejected, so no code change: `testdata/signed/` copied again (all nine files identical to Go's) and the vector tests check `reasonCode`; the two new cases are Bogus with `alias-target-invalid` (dnsdata-js `54d4059`, for v0.14.0). **dnsdata-rs:** apply the same check in `verifier/alias.rs`, copy the vectors, and check `reasonCode`.
 
 **Tracking:** pending (go on main; js and rs to follow for v0.14.0).
 
@@ -1784,7 +1784,7 @@ func WithUDPAttempts(n int) Option       // n < 1 is raised to 1
 
 **TS migration notes.** In `_query_udp`, keep one `dgram` socket per server across attempts, resend the same bytes on each per-attempt timer, and keep listening on `'message'` (ignoring short or mismatched replies) until an answer, the attempt count, or the `AbortSignal`. Add `udp_attempts` beside `timeout_ms` in the client options, default 3, and lower `AUTH_DEFAULT_TIMEOUT_MS` to 2000 with the per-attempt meaning.
 
-**Tracking:** proposed.
+**Tracking:** in-progress: dnsdata-js `1b388be`, to ship in dnsdata-js v0.14.0. The port also changes the public `UdpConnection.recv` contract (an optional per-call timeout; the socket stays open after a timeout and keeps datagrams that arrive between calls), so a custom `Dialer` needs the same change; dnsdata-js's CHANGELOG says so.
 
 ---
 
