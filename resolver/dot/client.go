@@ -151,20 +151,45 @@ func (c *Client) queryOne(ctx context.Context, addr string, queryID uint16, quer
 	dialer := &tls.Dialer{NetDialer: &net.Dialer{Deadline: deadline}, Config: c.tlsConfigFor(addr)}
 	conn, err := dialer.DialContext(ctx, "tcp", addr)
 	if err != nil {
-		return nil, fmt.Errorf("%w: dial %s: %v", ErrDoT, addr, err)
+		return nil, exchangeErr(ctx, "dial "+addr, err)
 	}
 	defer conn.Close()
 	if err := conn.SetDeadline(deadline); err != nil {
-		return nil, fmt.Errorf("%w: deadline %s: %v", ErrDoT, addr, err)
+		return nil, exchangeErr(ctx, "deadline "+addr, err)
 	}
 	resp, err := stream.Exchange(conn, query)
 	if err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", ErrDoT, addr, err)
+		return nil, exchangeErr(ctx, addr, err)
 	}
 	if err := checkReply(resp, queryID); err != nil {
 		return nil, err
 	}
 	return resp, nil
+}
+
+// exchangeErr wraps a failed exchange with one server in [ErrDoT]. When
+// the caller's context is done, its error is kept in the chain, so a
+// verifier reports the caller's deadline as a chain timeout (UF-015);
+// the connection's deadline is the caller's then, and the read fails
+// with a plain i/o timeout, possibly before the context's own timer has
+// marked it done. Otherwise the cause is text only.
+func exchangeErr(ctx context.Context, what string, err error) error {
+	if ctxErr := callerDone(ctx); ctxErr != nil {
+		return fmt.Errorf("%w: %s: %w (%v)", ErrDoT, what, ctxErr, err)
+	}
+	return fmt.Errorf("%w: %s: %v", ErrDoT, what, err)
+}
+
+// callerDone returns the context's error, or context.DeadlineExceeded
+// once its deadline has passed.
+func callerDone(ctx context.Context) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if d, ok := ctx.Deadline(); ok && !time.Now().Before(d) {
+		return context.DeadlineExceeded
+	}
+	return nil
 }
 
 // tlsConfigFor returns the TLS configuration for one server: the

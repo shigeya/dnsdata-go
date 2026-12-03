@@ -31,6 +31,13 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   record holds no received octets (UF-013). Before, such a record, for
   example a DNSKEY without key data or a DS without digest as the RDATA
   decoder presents them, encoded to no RDATA at all.
+- A DoH or DoT query cut short by the caller's context deadline or
+  cancellation makes `Validate` return `ErrChainTimeout` (with the
+  context's error in the chain), as the auth client and dnsdata-js
+  already did (UF-015). Before, `resolver/doh` and `resolver/dot` kept
+  the cause as text only, so the verifier reported it as
+  `ErrResolver`. The clients' own per-provider / per-server timeouts
+  are still resolver failures.
 
 ## [0.14.0] — 2026-12-03
 

@@ -14,6 +14,7 @@ import (
 
 	"github.com/shigeya/dnsdata-go/resolver/doh"
 	"github.com/shigeya/dnsdata-go/types"
+	"github.com/shigeya/dnsdata-go/verifier"
 	"github.com/shigeya/dnsdata-go/wire"
 )
 
@@ -204,6 +205,40 @@ func TestClient_Query_ContextCancel(t *testing.T) {
 	if elapsed > 500*time.Millisecond {
 		t.Errorf("Query took %v, want fast cancel under 500ms", elapsed)
 	}
+}
+
+// UF-015: the caller's deadline stays in the error chain, so the
+// verifier reports ErrChainTimeout; the client's own per-provider
+// timeout does not look like the caller's deadline.
+func TestClient_CallerDeadlineIsAChainTimeout(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		select {
+		case <-time.After(1 * time.Second):
+		case <-r.Context().Done():
+		}
+	}))
+	t.Cleanup(srv.Close)
+
+	t.Run("caller deadline", func(t *testing.T) {
+		c := newClient(doh.WithProviders(srv.URL))
+		v, err := verifier.NewVerifier(verifier.WithResolver(verifier.ResolverFunc(c.Resolve)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
+		defer cancel()
+		_, err = v.Validate(ctx, "example.com.", types.TypeA)
+		if !errors.Is(err, verifier.ErrChainTimeout) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err = %v, want ErrChainTimeout and context.DeadlineExceeded", err)
+		}
+	})
+	t.Run("client timeout", func(t *testing.T) {
+		c := newClient(doh.WithProviders(srv.URL), doh.WithHTTPClient(&http.Client{Timeout: 50 * time.Millisecond}))
+		_, err := c.Query(context.Background(), "example.com.", types.TypeA)
+		if err == nil || errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err = %v, want an error that is not context.DeadlineExceeded", err)
+		}
+	})
 }
 
 func TestDefaultProviders_IsCopy(t *testing.T) {

@@ -163,7 +163,7 @@ func (c *Client) sendOne(ctx context.Context, url string, query []byte) ([]byte,
 
 	resp, err := c.httpClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%w: post %s: %v", ErrDoH, url, err)
+		return nil, exchangeErr(ctx, "post "+url, err)
 	}
 	defer resp.Body.Close()
 
@@ -185,7 +185,20 @@ func (c *Client) sendOne(ctx context.Context, url string, query []byte) ([]byte,
 	// size we requested (4096) plus headroom; cap at 64 KiB defensively.
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 	if err != nil {
-		return nil, fmt.Errorf("%w: read body: %v", ErrDoH, err)
+		return nil, exchangeErr(ctx, "read body", err)
 	}
 	return body, nil
+}
+
+// exchangeErr wraps a failed HTTP exchange in [ErrDoH]. When the
+// caller's context is done, its error is kept in the chain, so a
+// verifier reports the caller's deadline as a chain timeout (UF-015).
+// Otherwise the cause is text only: the HTTP client's own timeout
+// also matches context.DeadlineExceeded, and it is a provider failure,
+// not the caller's deadline.
+func exchangeErr(ctx context.Context, what string, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("%w: %s: %w (%v)", ErrDoH, what, ctxErr, err)
+	}
+	return fmt.Errorf("%w: %s: %v", ErrDoH, what, err)
 }

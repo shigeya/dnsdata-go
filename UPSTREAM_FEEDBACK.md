@@ -65,6 +65,7 @@ work shows as v0.4.0.
 | [UF-012](#uf-012) | The key of an RRSIG in `Evidence.RRSIGs` is `<owner>/<query type>`, not the type the RRSIG covers (an NSEC's RRSIG under `…/DS`, a CNAME's under `…/A`). Fixed: the key names the covered type, which changes JSON keys | `verifier/chain.ts:461-463` | api-shape | fixed-upstream (dnsdata-js `f75801e`) | main | main | pending |
 | [UF-013](#uf-013) | A DNSKEY / CDNSKEY / DS / CDS / NSEC3 value whose key, digest or next hashed owner is empty (as the decoder presents such RDATA) encodes to no RDATA at all instead of failing; the same for any type whose registered handler rejects the value | `zone/dns_zone.ts` (`get_wire_body`); `dnssec/dnskey.ts`, `dnssec/ds.ts` | robustness | fixed in Go and rs; dnsdata-js now rejects the empty key / digest too (`1f795cb`) | main | main | pending |
 | [UF-014](#uf-014) | Domain names are presented without the RFC 1035 §5.1 escapes and read without them, so a label holding white space or `.` changes on decode → encode (and in dnsdata-rs every octet above 0x7f, which becomes U+FFFD; dnsdata-js also 0xa0). Undecided: fixing it changes presentation and JSON values of such names | `wire/dns_wire.ts` (`parse_domain_name`, `encode_domain_name`) | bug | undecided | — | — | — |
+| [UF-015](#uf-015) | A DoH or DoT query cut short by the caller's context deadline is reported by the verifier as `ErrResolver`, not `ErrChainTimeout`: the clients kept the context's error out of the chain | `verifier/chain.ts` (`load_records`; not affected) | bug | fixed in Go; dnsdata-js and dnsdata-rs not affected (js pins it in a test) | main | — | — |
 
 UF status legend:
 
@@ -491,6 +492,28 @@ Octets that are special but not white space or `.` (`"`, `(`, `;`, `\`, 0x00–0
 **Why undecided.** A fix changes presentation strings and JSON values of the names that hold such octets, and makes `\` mean an escape in names that callers pass in. Whether and when to change it is left to the owner.
 
 **Tracking:** undecided; nothing changed in any of the three.
+
+---
+
+## UF-015
+
+### The caller's deadline on a DoH or DoT query is reported as a resolver error
+
+**TS source:** `packages/core/src/verifier/chain.ts` (`load_records`), which does not have the fault (see below). Go: `resolver/doh/client.go::sendOne`, `resolver/dot/client.go::queryOne`; dnsdata-rs: `dnsdata-net` (the DoH, DoT and auth clients).
+
+**Problem.** The verifier turns a resolver error into `ErrChainTimeout` when the error chain holds `context.DeadlineExceeded` or `context.Canceled` (`verifier/chain.go::loadRecords`), and into `ErrResolver` otherwise. The DoH client wrapped the failure of `http.Client.Do` and of the body read with `%v`, and the DoT client wrapped the dial, `SetDeadline` and exchange failures with `%v`, so the context's error never reached the chain: a validation cut short by the caller's deadline on DoH or DoT came back as `ErrResolver`, unlike the auth client (UP-022) and unlike dnsdata-rs and dnsdata-js. In DoT the connection's deadline is the caller's when that is earlier, so the read fails with a plain `i/o timeout` that carries no context error at all.
+
+Wrapping the inner error with `%w` alone would go too far the other way: the HTTP client's own timeout (`http.Client.Timeout`, 10s per provider by default) fails with an error that also matches `context.DeadlineExceeded`, and that is a provider failure, not the caller's deadline.
+
+**Fix.** Both clients wrap a failed exchange through a small `exchangeErr`: when the caller's context is done, its error is wrapped with `%w` (the transport's error stays in the text); otherwise the cause is text only, as before. In DoT a deadline that has passed counts as done even before the context's timer has marked it, since the connection's deadline and the context's fall at the same instant. The sentinels (`ErrDoH`, `ErrDoT`, `ErrAllProvidersFailed`, `ErrAllServersFailed`) are unchanged.
+
+**Go-side handling.** `resolver/doh/client.go`, `resolver/dot/client.go`. Tests `TestClient_CallerDeadlineIsAChainTimeout` in `resolver/doh/client_test.go` and `resolver/dot/client_test.go`: a provider / server that does not answer; with a caller deadline, `Validate` returns `ErrChainTimeout` wrapping `context.DeadlineExceeded` (it failed before the fix with `ErrResolver`); with only the client's own timeout, the error is not `context.DeadlineExceeded`.
+
+**dnsdata-rs:** not affected. Its verifier maps the caller's deadline to `ChainTimeout` for the DoH, DoT and auth clients alike, and a client's own timeout to a transport error.
+
+**dnsdata-js:** not affected. Its verifier checks the caller's `AbortSignal` (`signal.aborted`) whatever the error, so the caller's deadline is `VerifierChainTimeoutError`; the DoH client's own timeout is wrapped in `DoHTransportError` and stays `VerifierResolverError`. Test `tests/resolver/doh/resolve.spec.ts` ("DoH query cut short, through the verifier") pins both (no source change).
+
+**Tracking:** fixed in Go (on main); dnsdata-rs and dnsdata-js not affected.
 
 ---
 

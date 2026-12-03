@@ -243,6 +243,39 @@ func TestClient_CanceledContext(t *testing.T) {
 	}
 }
 
+// UF-015: the caller's deadline stays in the error chain, so the
+// verifier reports ErrChainTimeout; the client's own per-server timeout
+// does not look like the caller's deadline.
+func TestClient_CallerDeadlineIsAChainTimeout(t *testing.T) {
+	cert, pool := testCert(t)
+	addr := startDoTListener(t, cert, func(q []byte) []byte {
+		time.Sleep(time.Second)
+		return answerA(t, q, 0)
+	})
+
+	t.Run("caller deadline", func(t *testing.T) {
+		c := newClient(pool, addr)
+		v, err := verifier.NewVerifier(verifier.WithResolver(verifier.ResolverFunc(c.Resolve)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
+		defer cancel()
+		_, err = v.Validate(ctx, "example.com.", types.TypeA)
+		if !errors.Is(err, verifier.ErrChainTimeout) || !errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err = %v, want ErrChainTimeout and context.DeadlineExceeded", err)
+		}
+	})
+	t.Run("client timeout", func(t *testing.T) {
+		c := dot.NewClient(dot.WithServers(addr), dot.WithTLSConfig(&tls.Config{RootCAs: pool}),
+			dot.WithTimeout(100*time.Millisecond))
+		_, err := c.Query(context.Background(), "example.com.", types.TypeA)
+		if err == nil || errors.Is(err, context.DeadlineExceeded) {
+			t.Errorf("err = %v, want an error that is not context.DeadlineExceeded", err)
+		}
+	})
+}
+
 func TestNormalizeAddr(t *testing.T) {
 	for in, want := range map[string]string{
 		"192.0.2.1":       "192.0.2.1:853",
