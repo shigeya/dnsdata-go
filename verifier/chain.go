@@ -568,13 +568,24 @@ func (v *Verifier) applyRecords(records []*zone.ResourceRecord, z *dnssec.Zone, 
 		case types.TypeDS:
 			addEvidence(result.Evidence.DSes, rr.Label, rr.Value)
 		case types.TypeRRSIG:
-			addEvidence(result.Evidence.RRSIGs, rr.Label+"/"+qtypeMnemonic(qtype), rr.Value)
+			addEvidence(result.Evidence.RRSIGs, rr.Label+"/"+v.rrsigCoveredMnemonic(rr, qtype), rr.Value)
 		}
 		if rr.Type == qtype && dnssec.EqualCanonicalNames(rr.Label, name) {
 			count++
 		}
 	}
 	return count
+}
+
+// rrsigCoveredMnemonic names the type an RRSIG covers, the type part of
+// its evidence key, so that the signatures of one RRset share a key
+// whatever query carried them (UF-012). An RRSIG whose value does not
+// parse falls back to the query type, the key used before.
+func (v *Verifier) rrsigCoveredMnemonic(rr *zone.ResourceRecord, qtype uint16) string {
+	if sig, ok := rr.HandlerFrom(v.registry).(*dnssec.RRSig); ok {
+		return qtypeMnemonic(sig.TypeCovered)
+	}
+	return qtypeMnemonic(qtype)
 }
 
 // addEvidence appends value to the list under key unless the list

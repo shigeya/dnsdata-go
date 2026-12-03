@@ -62,7 +62,7 @@ work shows as v0.4.0.
 | [UF-009](#uf-009) | `rdata_to_string` reads a name in RDATA past the end of the RDATA (NS / CNAME / PTR / DNAME, MX, SRV, NSEC) and slices the message without checking that the RDATA lies within it; Go panicked (NSEC next name, and RRSIG / SOA / NSEC with RDATA past the message), TS returns a wrong value or throws `RangeError` | `wire/rdata_decoder.ts:117-322` | bug | fixed-upstream (dnsdata-js `5b43e83`) | v0.13.1 | v0.11.1 | main |
 | [UF-010](#uf-010) | The "CNAME / DNAME target is empty" check never fires in Go (and dnsdata-rs): `normalizeQName("")` returns `"."`, so an empty target is chased as the root. dnsdata-js also rejects `"."`, so the siblings disagree | `verifier/alias.ts:29-31,66-68` (already rejects) | bug | fixed-upstream (dnsdata-js `54d4059`) | v0.14.0 | v0.14.0 | main |
 | [UF-011](#uf-011) | `Result.Evidence` lists the same DNSKEY / DS / RRSIG value more than once: again for every alias hop, and when two answers carry the same record (one NSEC3 denying DS at two names) | `verifier/chain.ts:458-463,501` | bug | fixed-upstream (dnsdata-js `f3235f6`) | main | main | main |
-| [UF-012](#uf-012) | The key of an RRSIG in `Evidence.RRSIGs` is `<owner>/<query type>`, not the type the RRSIG covers (an NSEC's RRSIG under `…/DS`, a CNAME's under `…/A`). Undecided: fixing it changes JSON keys | `verifier/chain.ts:461-463` | api-shape | undecided | — | — | — |
+| [UF-012](#uf-012) | The key of an RRSIG in `Evidence.RRSIGs` is `<owner>/<query type>`, not the type the RRSIG covers (an NSEC's RRSIG under `…/DS`, a CNAME's under `…/A`). Fixed: the key names the covered type, which changes JSON keys | `verifier/chain.ts:461-463` | api-shape | pending | main | pending | pending |
 | [UF-013](#uf-013) | A DNSKEY / CDNSKEY / DS / CDS / NSEC3 value whose key, digest or next hashed owner is empty (as the decoder presents such RDATA) encodes to no RDATA at all instead of failing; the same for any type whose registered handler rejects the value | `zone/dns_zone.ts` (`get_wire_body`; not affected) | robustness | fixed in Go and rs; dnsdata-js not affected (`dac5f4d` pins it) | main | — | pending |
 | [UF-014](#uf-014) | Domain names are presented without the RFC 1035 §5.1 escapes and read without them, so a label holding white space or `.` changes on decode → encode (and in dnsdata-rs every octet above 0x7f, which becomes U+FFFD; dnsdata-js also 0xa0). Undecided: fixing it changes presentation and JSON values of such names | `wire/dns_wire.ts` (`parse_domain_name`, `encode_domain_name`) | bug | undecided | — | — | — |
 
@@ -412,7 +412,7 @@ Verdicts are not affected (validation reads the zone, not the evidence), but the
 
 ## UF-012
 
-### The RRSIG evidence key names the query type, not the covered type (undecided)
+### The RRSIG evidence key names the query type, not the covered type
 
 **TS source:** `packages/core/src/verifier/chain.ts:461-463`. Go (`verifier/chain.go::applyRecords`) and dnsdata-rs (`verifier/chain.rs::apply_records`) build the key the same way.
 
@@ -427,9 +427,13 @@ Verdicts are not affected (validation reads the zone, not the evidence), but the
 
 So a consumer cannot tell from the key which RRset a signature belongs to, and RRSIGs over different RRsets at one owner, carried in answers to different queries, land under different keys. Note that a fix also merges entries: `www.example.test./DS` and `www.example.test./MX` above would become one key.
 
-**Why undecided.** A fix changes the keys of the JSON `evidence.rrsigs` object, which callers may match on, so it is a visible change of output shape. mailsec-probe, the primary consumer, does not read the evidence lists (its DESIGN only says they are forwarded), and no shared vector or golden file holds evidence. Whether to change the key, and whether that needs a minor release, is left to the owner.
+**Decision.** The owner chose to fix it (2026-12-03). The fix changes the keys of the JSON `evidence.rrsigs` object, which callers may match on, so it is a visible change of output shape, recorded under "Changed" in the changelog. mailsec-probe, the primary consumer, does not read the evidence lists (its DESIGN only says they are forwarded), and no shared vector holds evidence.
 
-**Tracking:** undecided; nothing changed in any of the three.
+**Fix.** The key is `<owner>/<covered type>`, the type taken from the RRSIG itself (the handler's type covered, written as in presentation, `TYPE<n>` for an unknown type). An RRSIG whose value does not parse keeps the query type, the key used before. Values and their order are unchanged; signatures over one RRset that came in answers to different queries now share a key.
+
+**Go-side handling.** `verifier/chain.go::applyRecords` with `rrsigCoveredMnemonic`. Test: `resolver/memory/alias_test.go::TestHierarchy_EvidenceRRSIGKeyNamesTheCoveredType` (a CNAME answer, NODATA and no-DS proven by NSEC, NXDOMAIN proven by NSEC3; every value's first field must equal the type in its key; all four failed before the fix).
+
+**Tracking:** Go on main; dnsdata-js and dnsdata-rs pending.
 
 ---
 

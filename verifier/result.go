@@ -239,7 +239,8 @@ type Evidence struct {
 	DSes map[string][]string `json:"dses,omitempty"`
 
 	// RRSIGs maps "<name>/<rrtype>" → list of RRSIG presentation
-	// values. The composite key keeps signatures separable per rrset
-	// so consumers can re-render them in their original context.
+	// values, where rrtype is the type the RRSIG covers (its first
+	// field; UF-012). The composite key keeps signatures separable per
+	// rrset so consumers can re-render them in their original context.
 	RRSIGs map[string][]string `json:"rrsigs,omitempty"`
 }

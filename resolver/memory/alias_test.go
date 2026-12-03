@@ -3,7 +3,9 @@ package memory_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/shigeya/dnsdata-go/dnssec/signer"
@@ -140,6 +142,44 @@ func TestHierarchy_EvidenceHoldsEachRecordOnce(t *testing.T) {
 				for key, values := range lists {
 					if unique := slices.Compact(slices.Sorted(slices.Values(values))); len(unique) != len(values) {
 						t.Errorf("%s[%s] has %d values, %d distinct", part, key, len(values), len(unique))
+					}
+				}
+			}
+		})
+	}
+}
+
+// UF-012: an RRSIG in the evidence is keyed by its owner and the type
+// it covers, not by the type of the query whose answer carried it, so
+// the signatures of one RRset share a key whatever the query was.
+func TestHierarchy_EvidenceRRSIGKeyNamesTheCoveredType(t *testing.T) {
+	h := buildHierarchy(t)
+	base := newVerifier(t, h, newAuthority(t, h, h.leaf), now)
+	n3 := buildHierarchyWith(t, &signer.NSEC3Options{})
+	nsec3 := newVerifier(t, n3, newAuthority(t, n3, n3.leaf), now)
+	cases := []struct {
+		name    string
+		v       *verifier.Verifier
+		qname   string
+		qtype   uint16
+		wantKey string
+	}{
+		{"a CNAME answer", base, "alias.example.test.", types.TypeA, "alias.example.test./CNAME"},
+		{"NODATA proven by NSEC", base, "www.example.test.", types.TypeMX, "www.example.test./NSEC"},
+		{"no DS at a non-cut name", base, "www.example.test.", types.TypeA, "www.example.test./NSEC"},
+		{"NXDOMAIN proven by NSEC3", nsec3, "nope.example.test.", types.TypeA, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rrsigs := validate(t, tc.v, tc.qname, tc.qtype).Evidence.RRSIGs
+			if tc.wantKey != "" && len(rrsigs[tc.wantKey]) == 0 {
+				t.Errorf("no RRSIGs under %q; keys %v", tc.wantKey, slices.Sorted(maps.Keys(rrsigs)))
+			}
+			for key, values := range rrsigs {
+				for _, value := range values {
+					owner, covered, _ := strings.Cut(key, "/")
+					if want := strings.Fields(value)[0]; covered != want || owner == "" {
+						t.Errorf("RRSIG %q under key %q, want the key to name %s", value, key, want)
 					}
 				}
 			}
