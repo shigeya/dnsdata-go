@@ -6,6 +6,16 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- A CNAME or DNAME whose target is empty, blank, or the root is now
+  Bogus with reason code `alias-target-invalid` ("CNAME target is
+  empty" / "DNAME target is empty"). Before, the empty target was
+  normalised to the root and chased, which gave Secure NODATA or
+  Indeterminate. dnsdata-js already behaved this way. The shared
+  vectors in `testdata/signed/` gain two such cases and an optional
+  `reasonCode` field; every signature there was regenerated. UF-010.
+
 ## [0.13.1] — 2026-12-03
 
 `wire.RDataToString` no longer panics on a malformed record. dnsdata-js

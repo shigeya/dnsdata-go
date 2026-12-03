@@ -31,6 +31,8 @@ type vectorCase struct {
 	QType   uint16 `json:"qtype"`
 	Clock   string `json:"clock"`
 	Verdict string `json:"verdict"`
+	// ReasonCode, when set, is the reasonCode the case expects.
+	ReasonCode string `json:"reasonCode"`
 }
 
 // outLine mirrors line with the Result kept raw, so tests see the JSON
@@ -171,6 +173,9 @@ func TestRun_SignedVectors(t *testing.T) {
 			r := decodeResult(t, l.Result)
 			if r.Verdict.String() != c.Verdict {
 				t.Errorf("verdict %s, want %s (%s)", r.Verdict, c.Verdict, r.BogusReason)
+			}
+			if c.ReasonCode != "" && r.ReasonCode != c.ReasonCode {
+				t.Errorf("reasonCode %q, want %q (%s)", r.ReasonCode, c.ReasonCode, r.BogusReason)
 			}
 			checkVerdictFields(t, r)
 		})

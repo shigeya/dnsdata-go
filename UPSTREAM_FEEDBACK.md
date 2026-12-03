@@ -59,7 +59,7 @@ work shows as v0.4.0.
 | [UF-007](#uf-007) | DNAME answers and alias answers from recursive resolvers are Bogus; wildcard NODATA and empty non-terminals are not proven as NODATA | `verifier/chain.ts:272,363`, `verifier/leaf_negative.ts` | bug | fixed-upstream (dnsdata-js `110e51e`) | v0.8.0 | v0.8.0 | main |
 | [UF-008](#uf-008) | NSEC next names and SVCB / HTTPS targets are lowercased on the wire, though neither type is on the RFC 4034 §6.2 list (RFC 6840 §5.1); signatures made by other signers over mixed-case names fail | `dnssec/nsec.ts:169`, `zone/rr/svcb_rr.ts:220`, `wire/rdata_svcb.ts:81` | bug | fixed-upstream (dnsdata-js `ec3bb61`) | v0.11.0 | v0.11.0 | main |
 | [UF-009](#uf-009) | `rdata_to_string` reads a name in RDATA past the end of the RDATA (NS / CNAME / PTR / DNAME, MX, SRV, NSEC) and slices the message without checking that the RDATA lies within it; Go panicked (NSEC next name, and RRSIG / SOA / NSEC with RDATA past the message), TS returns a wrong value or throws `RangeError` | `wire/rdata_decoder.ts:117-322` | bug | fixed-upstream (dnsdata-js `5b43e83`) | v0.13.1 | v0.11.1 | main |
-| [UF-010](#uf-010) | The "CNAME / DNAME target is empty" check never fires in Go (and dnsdata-rs): `normalizeQName("")` returns `"."`, so an empty target is chased as the root. dnsdata-js also rejects `"."`, so the siblings disagree | `verifier/alias.ts:29-31,66-68` (already rejects) | bug | pending | pending | pending | pending |
+| [UF-010](#uf-010) | The "CNAME / DNAME target is empty" check never fires in Go (and dnsdata-rs): `normalizeQName("")` returns `"."`, so an empty target is chased as the root. dnsdata-js also rejects `"."`, so the siblings disagree | `verifier/alias.ts:29-31,66-68` (already rejects) | bug | pending | main | pending | pending |
 
 UF status legend:
 
@@ -371,9 +371,13 @@ A response is parsed record by record (`resolver/internal/message`), so in Go on
 
 Whether a target of exactly `"."` (a CNAME to the root, which is legal on the wire but useless) should also be invalid is part of the fix: TS treats it as invalid today.
 
-**Go-side handling.** None yet; recorded to fix in Go, dnsdata-js and dnsdata-rs together. Expected fix: test the raw value (trimmed) for emptiness before normalising, decide the `"."` case once for all three, and add a test with an empty CNAME and DNAME value to each sibling.
+**Decision.** A target of `"."` is invalid too, as in dnsdata-js. Once normalised, an empty or blank value and the root are the same string, so one check covers both: `normalizeQName(value) == "."` → Bogus, `alias-target-invalid`, with the reasons and the failure points dnsdata-js already gives ("CNAME target is empty" at the CNAME owner, "DNAME target is empty" at the DNAME owner). The check stays before the signature check, so an unsigned empty alias is still `alias-target-invalid`, not `no-rrsig`.
 
-**Tracking:** pending.
+**Go-side handling.** Fixed on main for v0.14.0 (a public verdict changes, so a minor release): `verifier/alias.go::isInvalidAliasTarget`, used by `tryCNAME` and `tryDNAME`. Tests: `verifier/reason_test.go` (empty, blank and root CNAME; empty and root DNAME). Shared vectors: `testdata/signed/` gains `toroot.example.test. CNAME .` and `dn.example.test. DNAME .`, and `cases.json` gains two cases (`toroot.example.test./A`, `x.dn.example.test./A`) that expect `bogus` with the new optional `reasonCode` field `alias-target-invalid`. Before the fix Go gave `secure-nodata` and `indeterminate` for them. The zones were regenerated, so every signature in `testdata/signed/` changed: the siblings copy the whole directory again and check `reasonCode` where a case gives it.
+
+**dnsdata-js:** the code already rejects; copy `testdata/signed/` and check `reasonCode` in the vector tests. **dnsdata-rs:** apply the same check in `verifier/alias.rs`, copy the vectors, and check `reasonCode`.
+
+**Tracking:** pending (go on main; js and rs to follow for v0.14.0).
 
 ---
 

@@ -38,24 +38,30 @@ type vectorCase struct {
 	QType   uint16 `json:"qtype"`
 	Clock   string `json:"clock"`
 	Verdict string `json:"verdict"`
+	// ReasonCode, when set, is the Result's reasonCode the case expects.
+	ReasonCode string `json:"reasonCode,omitempty"`
 }
 
 var vectorCases = []vectorCase{
-	{"www.example.test.", 1, "2026-06-01T00:00:00Z", "secure"},
-	{"key.example.test.", 65400, "2026-06-01T00:00:00Z", "secure"},
-	{"nope.example.test.", 1, "2026-06-01T00:00:00Z", "secure-nxdomain"},
-	{"www.example.test.", 15, "2026-06-01T00:00:00Z", "secure-nodata"},
-	{"x.wild.example.test.", 1, "2026-06-01T00:00:00Z", "secure"},
-	{"alias.example.test.", 1, "2026-06-01T00:00:00Z", "secure"},
-	{"www.insecure.test.", 1, "2026-06-01T00:00:00Z", "insecure"},
-	{"www.example.test.", 1, "2036-06-01T00:00:00Z", "bogus"},
-	{"www.example.test.", 1, "2025-06-01T00:00:00Z", "bogus"},
+	{"www.example.test.", 1, "2026-06-01T00:00:00Z", "secure", ""},
+	{"key.example.test.", 65400, "2026-06-01T00:00:00Z", "secure", ""},
+	{"nope.example.test.", 1, "2026-06-01T00:00:00Z", "secure-nxdomain", ""},
+	{"www.example.test.", 15, "2026-06-01T00:00:00Z", "secure-nodata", ""},
+	{"x.wild.example.test.", 1, "2026-06-01T00:00:00Z", "secure", ""},
+	{"alias.example.test.", 1, "2026-06-01T00:00:00Z", "secure", ""},
+	{"www.insecure.test.", 1, "2026-06-01T00:00:00Z", "insecure", ""},
+	{"www.example.test.", 1, "2036-06-01T00:00:00Z", "bogus", ""},
+	{"www.example.test.", 1, "2025-06-01T00:00:00Z", "bogus", ""},
+	// UF-010: a CNAME or DNAME to the root is an invalid target.
+	{"toroot.example.test.", 1, "2026-06-01T00:00:00Z", "bogus", "alias-target-invalid"},
+	{"x.dn.example.test.", 1, "2026-06-01T00:00:00Z", "bogus", "alias-target-invalid"},
 }
 
-const vectorDescription = "Signed hierarchy shared by dnsdata-go and dnsdata-js: a private root (trust anchor in " +
-	"root-anchors.json), test., and example.test., signed with the BIND keys in keys/ for " +
+const vectorDescription = "Signed hierarchy shared by dnsdata-go, dnsdata-js, and dnsdata-rs: a private root " +
+	"(trust anchor in root-anchors.json), test., and example.test., signed with the BIND keys in keys/ for " +
 	"2026-01-01..2036-01-01. Serve the three zone files from an in-memory authority, validate each " +
-	"case at its clock, and expect the verdict. Keep these files byte-identical in both repositories."
+	"case at its clock, and expect the verdict and, where given, the reasonCode. " +
+	"Keep these files byte-identical in every repository."
 
 func TestSignedVectors(t *testing.T) {
 	if *update {
@@ -83,6 +89,9 @@ func TestSignedVectors(t *testing.T) {
 			}
 			if res.Verdict.String() != c.Verdict {
 				t.Errorf("verdict %s, want %s (%s)", res.Verdict, c.Verdict, res.BogusReason)
+			}
+			if c.ReasonCode != "" && res.ReasonCode != c.ReasonCode {
+				t.Errorf("reasonCode %q, want %q (%s)", res.ReasonCode, c.ReasonCode, res.BogusReason)
 			}
 		})
 	}

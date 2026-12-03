@@ -160,11 +160,45 @@ var reasonCases = []reasonCase{
 		return chainName(0), nil
 	}, verifier.VerdictBogus, verifier.CodeAliasLimit, verifier.ErrBogus, chainName(verifier.MaxAliasHops + 1)},
 
+	// UF-010: an empty, blank, or root CNAME / DNAME target is invalid,
+	// not chased as the root.
+	{"empty CNAME target", aliasTargetSetup("e.example.com.", "e.example.com.", types.TypeCNAME, ""),
+		verifier.VerdictBogus, verifier.CodeAliasTargetInvalid, verifier.ErrBogus, "e.example.com."},
+
+	{"blank CNAME target", aliasTargetSetup("b.example.com.", "b.example.com.", types.TypeCNAME, "  "),
+		verifier.VerdictBogus, verifier.CodeAliasTargetInvalid, verifier.ErrBogus, "b.example.com."},
+
+	{"CNAME to the root", aliasTargetSetup("r.example.com.", "r.example.com.", types.TypeCNAME, "."),
+		verifier.VerdictBogus, verifier.CodeAliasTargetInvalid, verifier.ErrBogus, "r.example.com."},
+
+	{"empty DNAME target", aliasTargetSetup("x.e.example.com.", "e.example.com.", types.TypeDNAME, ""),
+		verifier.VerdictBogus, verifier.CodeAliasTargetInvalid, verifier.ErrBogus, "e.example.com."},
+
+	{"DNAME to the root", aliasTargetSetup("x.d.example.com.", "d.example.com.", types.TypeDNAME, "."),
+		verifier.VerdictBogus, verifier.CodeAliasTargetInvalid, verifier.ErrBogus, "d.example.com."},
+
 	{"wildcard without proof", func(t *testing.T, f *reasonFixture) (string, []verifier.Option) {
 		addWildcardSynthesisedRR(t, f.leaf, "foo.example.com.", 300, types.TypeA, "192.0.2.99", f.inception, f.expire, 2)
 		f.resp[lookupKey{"foo.example.com.", types.TypeA}] = rrsetWithSigs(f.leaf.z, "foo.example.com.", types.TypeA)
 		return "foo.example.com.", nil
 	}, verifier.VerdictBogus, verifier.CodeWildcardProofMissing, verifier.ErrBogus, "example.com."},
+}
+
+// aliasTargetSetup puts an alias of rrtype at owner pointing at target
+// and answers qname/A with it. An empty or blank target cannot be
+// signed, so it is served without an RRSIG; the target check comes
+// before the signature check, so the verdict does not depend on it.
+func aliasTargetSetup(qname, owner string, rrtype uint16, target string) func(*testing.T, *reasonFixture) (string, []verifier.Option) {
+	return func(t *testing.T, f *reasonFixture) (string, []verifier.Option) {
+		if strings.TrimSpace(target) == "" {
+			rr := &zone.ResourceRecord{Label: owner, TTL: 300, Class: types.ClassIN, Type: rrtype, Value: target}
+			f.resp[lookupKey{qname, types.TypeA}] = []*zone.ResourceRecord{rr}
+			return qname, nil
+		}
+		f.leaf.addSignedRR(t, owner, 300, rrtype, target, f.inception, f.expire)
+		f.resp[lookupKey{qname, types.TypeA}] = rrsetWithSigs(f.leaf.z, owner, rrtype)
+		return qname, nil
+	}
 }
 
 // withRRSIGsOnly returns the RRSIG records of rrs.

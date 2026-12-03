@@ -8,6 +8,16 @@ import (
 	"github.com/shigeya/dnsdata-go/types"
 )
 
+// isInvalidAliasTarget reports whether a normalised CNAME / DNAME target
+// cannot be chased: the root, which is also what normalizeQName makes of
+// an empty or blank value (UF-010). A CNAME to the root is legal on the
+// wire but never useful, and treating it as the root would hide an
+// empty target, so both are Bogus with CodeAliasTargetInvalid, as in
+// dnsdata-js and dnsdata-rs.
+func isInvalidAliasTarget(normalised string) bool {
+	return normalised == "."
+}
+
 // tryCNAME looks for a CNAME rrset at qname inside currentZone, verifies
 // its signature against currentZone's keys, and packages it as an
 // [AliasStep] hop for the outer Validate loop to chase.
@@ -23,9 +33,8 @@ func (v *Verifier) tryCNAME(currentZone *dnssec.Zone, currentName, qname string,
 		return nil, nil, nil
 	}
 
-	target := strings.TrimSpace(rrset[0].Value)
-	target = normalizeQName(target)
-	if target == "" {
+	target := normalizeQName(rrset[0].Value)
+	if isInvalidAliasTarget(target) {
 		return nil, bogusOutcome(qname, "CNAME target is empty", CodeAliasTargetInvalid), nil
 	}
 
@@ -65,9 +74,8 @@ func (v *Verifier) tryDNAME(currentZone *dnssec.Zone, currentName, qname string,
 		if len(rrset) == 0 {
 			continue
 		}
-		target := strings.TrimSpace(rrset[0].Value)
-		target = normalizeQName(target)
-		if target == "" {
+		target := normalizeQName(rrset[0].Value)
+		if isInvalidAliasTarget(target) {
 			return nil, bogusOutcome(anc, "DNAME target is empty", CodeAliasTargetInvalid), nil
 		}
 

@@ -87,6 +87,8 @@ www    TXT "hello"
 key    TYPE65400 \# 35 030101000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
 *.wild A   192.0.2.20
 alias  CNAME www.example.test.
+toroot CNAME .
+dn     DNAME .
 `
 
 // hierarchyKeys are the fixed keys of the hierarchy; the seed also
