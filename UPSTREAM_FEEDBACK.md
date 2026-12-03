@@ -99,6 +99,7 @@ UF status legend:
 | [UP-020](#up-020) | `dnsview` diagnostic command: validate queries against one server and print each `Result` as a JSON line | `cmd/dnsview/` | landed-upstream (dnsdata-js `c0f3622`) | v0.9.0 | v0.9.0 | — |
 | [UP-021](#up-021) | OPKEY RDATA (`draft-shigeya-dns-opkey`) on the TLSA codec. (A) the OPKEY RR type (`types.OPKEYType` and the mnemonic): withdrawn, since draft -01 dropped the OPKEY RR; removed from Go in v0.14.0. (B) usable-record predicate, strict constructor, TLSA RRset as OPKEY, SPKI matching: kept | `zone/opkey.go` (B); `types/opkey.go` (A, removed) | (A) withdrawn; (B) Go only | v0.12.0 ((A) removed in v0.14.0) | — (out of scope: (A) withdrawn, (B) not ported) | main ((B) only; (A) removed) |
 | [UP-022](#up-022) | UDP retransmission in the auth client: N attempts per server on one socket with the same ID, per-attempt timeout, stray datagrams skipped, context bounds the whole query | `resolver/auth/udp.go`, `resolver/auth/client.go` | landed-upstream (dnsdata-js `1b388be`) | v0.13.0 | v0.14.0 | — |
+| [UP-023](#up-023) | `dnsview -transport udp\|dot\|doh`: validate against one DoT or DoH server as well as plain DNS | dnsdata-rs `crates/dnsview/` (Go: `cmd/dnsview/run.go`) | proposed (originated in dnsdata-rs) | — | — | main (`65eafd1`) |
 
 UP status legend:
 
@@ -1897,6 +1898,39 @@ func WithUDPAttempts(n int) Option       // n < 1 is raised to 1
 **TS migration notes.** In `_query_udp`, keep one `dgram` socket per server across attempts, resend the same bytes on each per-attempt timer, and keep listening on `'message'` (ignoring short or mismatched replies) until an answer, the attempt count, or the `AbortSignal`. Add `udp_attempts` beside `timeout_ms` in the client options, default 3, and lower `AUTH_DEFAULT_TIMEOUT_MS` to 2000 with the per-attempt meaning.
 
 **Tracking:** landed-upstream: dnsdata-js `1b388be`, released in dnsdata-js v0.14.0. The port also changes the public `UdpConnection.recv` contract (an optional per-call timeout; the socket stays open after a timeout and keeps datagrams that arrive between calls), so a custom `Dialer` needs the same change; dnsdata-js's CHANGELOG says so.
+
+---
+
+## UP-023
+
+### dnsview: choose the transport (`-transport udp|dot|doh`)
+
+**Source:** dnsdata-rs `crates/dnsview/src/{args,lib}.rs` (tests `crates/dnsview/tests/run.rs`). In Go it would go into `cmd/dnsview/run.go` and its `run_test.go`; in dnsdata-js into `src/cli/dnsview.ts`.
+
+**Why it matters.** dnsview validates against one server over plain DNS only, while the library has DoT (`resolver/dot`) and DoH (`resolver/doh`) clients. Checking what a DoT or DoH endpoint returns (for example a public resolver reached only over TLS, or a network that blocks port 53) needs a second tool today.
+
+**Interface.**
+
+    dnsview -server ADDR [-transport udp|dot|doh] [-type A,AAAA] [-anchors FILE] [-cd] [-opkey] [-timeout 10s] NAME...
+
+- `-transport udp` (default): as now. UDP, TCP on truncation; `-server` is `ip` or `ip:port` (port 53).
+- `-transport dot`: DNS over TLS; `-server` is `host` or `host:port` (port 853, a bare IPv6 address is bracketed). The certificate must match the host, as the DoT client does by default.
+- `-transport doh`: DNS over HTTPS; `-server` is an `https://` URL, used as the only provider.
+- The line's `"server"` is the server as normalised for its transport (`ip:port`, `host:port`, or the URL as given).
+- Usage errors (exit 2): `-transport must be udp, dot or doh, got "X"`; `-transport doh needs an https:// URL as -server, got "X"`. Checked after `-server` and NAME are present, before `-timeout`.
+- `-cd` sets the CD bit for every transport. `-timeout` bounds each validation as now.
+
+**Design decisions.**
+
+- *One server, one transport.* dnsview stays a single-server tool: no provider list, no failover across transports. DoH takes the one URL given.
+- *No flag, no change.* Without `-transport` the arguments, lines and exit codes are exactly as before.
+- *No trust-store flags.* DoT and DoH use the system roots. A private CA can be added later if needed.
+
+**Tests.** The transport and the normalised server reach the resolver factory (udp, dot with a name, a bare IPv6 address and an explicit port, doh); an unknown transport, doh with an address and doh with an `http://` URL are usage errors; the signed-vector run over loopback UDP goes through the command's own factory with no `-transport`.
+
+**Port notes.** Go: `cmd/dnsview` builds its resolver from `resolver/auth` only; add the flag, normalise `-server` per transport, and build a `resolver/dot` or `resolver/doh` client for the other two (DoH with the URL as its one provider). dnsdata-js: the same in `src/cli/dnsview.ts`, whose `run()` already takes the transport through an injectable factory for its tests.
+
+**Tracking:** landed in dnsdata-rs `65eafd1`. Go and dnsdata-js: proposed, not decided.
 
 ---
 
