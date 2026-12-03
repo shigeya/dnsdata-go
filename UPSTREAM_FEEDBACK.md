@@ -59,7 +59,7 @@ work shows as v0.4.0.
 | [UF-007](#uf-007) | DNAME answers and alias answers from recursive resolvers are Bogus; wildcard NODATA and empty non-terminals are not proven as NODATA | `verifier/chain.ts:272,363`, `verifier/leaf_negative.ts` | bug | fixed-upstream (dnsdata-js `110e51e`) | v0.8.0 | v0.8.0 | main |
 | [UF-008](#uf-008) | NSEC next names and SVCB / HTTPS targets are lowercased on the wire, though neither type is on the RFC 4034 §6.2 list (RFC 6840 §5.1); signatures made by other signers over mixed-case names fail | `dnssec/nsec.ts:169`, `zone/rr/svcb_rr.ts:220`, `wire/rdata_svcb.ts:81` | bug | fixed-upstream (dnsdata-js `ec3bb61`) | v0.11.0 | v0.11.0 | main |
 | [UF-009](#uf-009) | `rdata_to_string` reads a name in RDATA past the end of the RDATA (NS / CNAME / PTR / DNAME, MX, SRV, NSEC) and slices the message without checking that the RDATA lies within it; Go panicked (NSEC next name, and RRSIG / SOA / NSEC with RDATA past the message), TS returns a wrong value or throws `RangeError` | `wire/rdata_decoder.ts:117-322` | bug | fixed-upstream (dnsdata-js `5b43e83`) | v0.13.1 | v0.11.1 | main |
-| [UF-010](#uf-010) | The "CNAME / DNAME target is empty" check never fires in Go (and dnsdata-rs): `normalizeQName("")` returns `"."`, so an empty target is chased as the root. dnsdata-js also rejects `"."`, so the siblings disagree | `verifier/alias.ts:29-31,66-68` (already rejects) | bug | fixed-upstream (dnsdata-js `54d4059`) | main | v0.14.0 | main |
+| [UF-010](#uf-010) | The "CNAME / DNAME target is empty" check never fires in Go (and dnsdata-rs): `normalizeQName("")` returns `"."`, so an empty target is chased as the root. dnsdata-js also rejects `"."`, so the siblings disagree | `verifier/alias.ts:29-31,66-68` (already rejects) | bug | fixed-upstream (dnsdata-js `54d4059`) | main | main | main |
 
 UF status legend:
 
@@ -92,7 +92,7 @@ UF status legend:
 | [UP-019](#up-019) | DNS-over-TLS client (RFC 7858, RFC 8310 strict authentication) sharing the stream framing with the auth client | `resolver/dot/`, `resolver/internal/{stream,message}` | landed-upstream (dnsdata-js `b338bc2`) | v0.8.0 | v0.8.0 | — |
 | [UP-020](#up-020) | `dnsview` diagnostic command: validate queries against one server and print each `Result` as a JSON line | `cmd/dnsview/` | landed-upstream (dnsdata-js `c0f3622`) | v0.9.0 | v0.9.0 | — |
 | [UP-021](#up-021) | OPKEY RDATA (`draft-shigeya-dns-opkey`) on the TLSA codec. (A) the OPKEY RR type (`types.OPKEYType` and the mnemonic): withdrawn, since draft -01 dropped the OPKEY RR; removed from Go on main. (B) usable-record predicate, strict constructor, TLSA RRset as OPKEY, SPKI matching: kept | `zone/opkey.go` (B); `types/opkey.go` (A, removed) | (A) withdrawn; (B) Go only | v0.12.0 ((A) removed on main) | — (out of scope: (A) withdrawn, (B) not ported) | main ((B) only; (A) removed) |
-| [UP-022](#up-022) | UDP retransmission in the auth client: N attempts per server on one socket with the same ID, per-attempt timeout, stray datagrams skipped, context bounds the whole query | `resolver/auth/udp.go`, `resolver/auth/client.go` | in-progress | v0.13.0 | v0.14.0 | — |
+| [UP-022](#up-022) | UDP retransmission in the auth client: N attempts per server on one socket with the same ID, per-attempt timeout, stray datagrams skipped, context bounds the whole query | `resolver/auth/udp.go`, `resolver/auth/client.go` | in-progress | v0.13.0 | main | — |
 
 UP status legend:
 
