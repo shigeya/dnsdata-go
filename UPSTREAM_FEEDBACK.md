@@ -60,8 +60,9 @@ work shows as v0.4.0.
 | [UF-008](#uf-008) | NSEC next names and SVCB / HTTPS targets are lowercased on the wire, though neither type is on the RFC 4034 §6.2 list (RFC 6840 §5.1); signatures made by other signers over mixed-case names fail | `dnssec/nsec.ts:169`, `zone/rr/svcb_rr.ts:220`, `wire/rdata_svcb.ts:81` | bug | fixed-upstream (dnsdata-js `ec3bb61`) | v0.11.0 | v0.11.0 | main |
 | [UF-009](#uf-009) | `rdata_to_string` reads a name in RDATA past the end of the RDATA (NS / CNAME / PTR / DNAME, MX, SRV, NSEC) and slices the message without checking that the RDATA lies within it; Go panicked (NSEC next name, and RRSIG / SOA / NSEC with RDATA past the message), TS returns a wrong value or throws `RangeError` | `wire/rdata_decoder.ts:117-322` | bug | fixed-upstream (dnsdata-js `5b43e83`) | v0.13.1 | v0.11.1 | main |
 | [UF-010](#uf-010) | The "CNAME / DNAME target is empty" check never fires in Go (and dnsdata-rs): `normalizeQName("")` returns `"."`, so an empty target is chased as the root. dnsdata-js also rejects `"."`, so the siblings disagree | `verifier/alias.ts:29-31,66-68` (already rejects) | bug | fixed-upstream (dnsdata-js `54d4059`) | v0.14.0 | v0.14.0 | main |
-| [UF-011](#uf-011) | `Result.Evidence` lists the same DNSKEY / DS / RRSIG value more than once: again for every alias hop, and when two answers carry the same record (one NSEC3 denying DS at two names) | `verifier/chain.ts:458-463,501` | bug | fixed-upstream (dnsdata-js `f3235f6`) | main | main | pending |
+| [UF-011](#uf-011) | `Result.Evidence` lists the same DNSKEY / DS / RRSIG value more than once: again for every alias hop, and when two answers carry the same record (one NSEC3 denying DS at two names) | `verifier/chain.ts:458-463,501` | bug | fixed-upstream (dnsdata-js `f3235f6`) | main | main | main |
 | [UF-012](#uf-012) | The key of an RRSIG in `Evidence.RRSIGs` is `<owner>/<query type>`, not the type the RRSIG covers (an NSEC's RRSIG under `…/DS`, a CNAME's under `…/A`). Undecided: fixing it changes JSON keys | `verifier/chain.ts:461-463` | api-shape | undecided | — | — | — |
+| [UF-013](#uf-013) | A DNSKEY / CDNSKEY / DS / CDS / NSEC3 value whose key, digest or next hashed owner is empty (as the decoder presents such RDATA) encodes to no RDATA at all instead of failing; the same for any type whose registered handler rejects the value | `zone/dns_zone.ts` (`get_wire_body`) | robustness | pending | main | pending | pending |
 
 UF status legend:
 
@@ -403,7 +404,7 @@ Verdicts are not affected (validation reads the zone, not the evidence), but the
 
 **dnsdata-js:** `push_evidence` skips a value its list holds; test `tests/resolver/memory/alias.spec.ts` ("evidence holds each record once", the same three cases; all three failed before the fix) (dnsdata-js `f3235f6`). **dnsdata-rs:** `add_evidence` in `verifier/chain.rs`; test `tests/resolver_memory_signed.rs::evidence_holds_each_record_once` (dnsdata-rs `5b97192`, on a branch to be merged into main). With both fixed, the Result JSON of Go and dnsdata-rs is still byte-for-byte the same over the 137 queries above, now with no repeated value.
 
-**Tracking:** Go and dnsdata-js on main; dnsdata-rs fixed in `5b97192`, pending its merge into main.
+**Tracking:** fixed in all three, on main: Go, dnsdata-js, and dnsdata-rs (merged in `39760fc`).
 
 ---
 
@@ -427,6 +428,22 @@ So a consumer cannot tell from the key which RRset a signature belongs to, and R
 **Why undecided.** A fix changes the keys of the JSON `evidence.rrsigs` object, which callers may match on, so it is a visible change of output shape. mailsec-probe, the primary consumer, does not read the evidence lists (its DESIGN only says they are forwarded), and no shared vector or golden file holds evidence. Whether to change the key, and whether that needs a minor release, is left to the owner.
 
 **Tracking:** undecided; nothing changed in any of the three.
+
+---
+
+## UF-013
+
+### A value its handler rejects encodes to no RDATA
+
+**TS source:** to be confirmed with the dnsdata-js fix. Go: `zone/rr.go::WireBodyWith`; dnsdata-rs: the same path in `zone`.
+
+**Problem.** The RDATA decoder accepts a DNSKEY or CDNSKEY without key data, a DS or CDS without digest, and an NSEC3 without next hashed owner, and presents them as `257 3 13 `, `12345 13 2 ` and `1 0 0 - ` (nothing after the last field). The handler factories reject those values (`ParseDNSKey`, `ParseDS`, `ParseNSEC3` fail), so the record has no handler, and `WireBodyWith` then fell through to its end and returned nil without writing anything: the record encoded to no RDATA at all, not even an RDLENGTH. Decoding that empty output again fails ("rdata length 0"). Found by mutating the shared round-trip vectors (a malformed-input test in dnsdata-rs); Go and dnsdata-rs behaved the same. This continues UF-004, which made the built-in encoders fail on a malformed value; types encoded through a registered handler were left out.
+
+**Fix.** When the registry has a factory for the type, the factory rejects the value, and the record carries no received RDATA octets, `WireBodyWith` fails with `ErrRDataFormat` (`<TYPE> value does not parse: "<value>"`) and writes nothing. A record that carries the octets it was received as still writes them, as before. The presentation is unchanged: the decoder still reads such RDATA and gives the same value. No shared vector changes.
+
+**Go-side handling.** `zone/rr.go::WireBodyWith`. Test: `dnssec/handlers_test.go::TestWireBody_EmptyKeyDigestOrHashIsAnError` (DNSKEY, CDNSKEY, DS, CDS, NSEC3; it failed before the fix).
+
+**Tracking:** Go on main; dnsdata-js and dnsdata-rs pending.
 
 ---
 

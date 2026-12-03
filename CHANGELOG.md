@@ -14,6 +14,11 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   same record, such as one NSEC3 denying DS at two names. Verdicts do
   not change; the `evidence` object of a Result that followed an alias
   is shorter.
+- `ResourceRecord.WireBody` / `WireBodyWith` fail with `ErrRDataFormat`
+  when the type has a registered handler that rejects the value and the
+  record holds no received octets (UF-013). Before, such a record, for
+  example a DNSKEY without key data or a DS without digest as the RDATA
+  decoder presents them, encoded to no RDATA at all.
 
 ## [0.14.0] — 2026-12-03
 

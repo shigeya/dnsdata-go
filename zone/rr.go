@@ -225,6 +225,12 @@ func (rr *ResourceRecord) WireBodyWith(reg *Registry, b *wire.Builder) error {
 	if h := rr.HandlerFrom(reg); h != nil {
 		return h.WireBody(b)
 	}
+	if reg.orDefault().Lookup(rr.Type) != nil && rr.rdata == nil {
+		// The registry knows the type but its factory rejected the value
+		// (a DNSKEY without key data, a DS without digest, …): writing
+		// nothing would make an empty RDATA out of it. UF-013.
+		return fmt.Errorf("%w: %s value does not parse: %q", ErrRDataFormat, types.RRTypeName(rr.Type), rr.Value)
+	}
 	switch rr.Type {
 	case types.TypeA:
 		return writeWireA(b, rr.Value)

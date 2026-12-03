@@ -1,9 +1,13 @@
 package dnssec_test
 
 import (
+	"encoding/hex"
+	"errors"
 	"testing"
 
 	"github.com/shigeya/dnsdata-go/dnssec"
+	"github.com/shigeya/dnsdata-go/types"
+	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
 )
 
@@ -14,6 +18,44 @@ import (
 func TestMain(m *testing.M) {
 	dnssec.RegisterHandlers()
 	m.Run()
+}
+
+// UF-013: RDATA with an empty key, digest or next hashed owner reads as
+// before, but its value no longer encodes to an empty RDATA: WireBody
+// fails with ErrRDataFormat and writes nothing.
+func TestWireBody_EmptyKeyDigestOrHashIsAnError(t *testing.T) {
+	cases := []struct {
+		name      string
+		rrtype    uint16
+		rdata     string
+		wantValue string
+	}{
+		{"DNSKEY without key", types.TypeDNSKEY, "0101030d", "257 3 13 "},
+		{"CDNSKEY without key", types.TypeCDNSKEY, "0101030d", "257 3 13 "},
+		{"DS without digest", types.TypeDS, "30390d02", "12345 13 2 "},
+		{"CDS without digest", types.TypeCDS, "30390d02", "12345 13 2 "},
+		{"NSEC3 without next hashed owner", types.TypeNSEC3, "010000000000", "1 0 0 - "},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rdata, _ := hex.DecodeString(tc.rdata)
+			value, err := wire.RDataToString(rdata, tc.rrtype, rdata, 0)
+			if err != nil || value != tc.wantValue {
+				t.Fatalf("RDataToString = %q, %v; want %q", value, err, tc.wantValue)
+			}
+			rr, err := zone.NewResourceRecord("example.com.", 3600, "IN", tc.rrtype, value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var b wire.Builder
+			if err := rr.WireBody(&b); !errors.Is(err, zone.ErrRDataFormat) {
+				t.Errorf("WireBody error = %v, want ErrRDataFormat", err)
+			}
+			if b.Len() != 0 {
+				t.Errorf("WireBody wrote %x, want nothing", b.Bytes())
+			}
+		})
+	}
 }
 
 func TestRegisterHandlers_DNSKEY(t *testing.T) {
