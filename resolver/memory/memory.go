@@ -18,10 +18,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/shigeya/dnsdata-go/resolver"
 	"github.com/shigeya/dnsdata-go/types"
+	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
 )
 
@@ -78,7 +78,7 @@ func New(opts ...Option) (*Authority, error) {
 	a := &Authority{faults: c.faults}
 	seen := map[string]bool{}
 	for _, spec := range c.zones {
-		if spec.z == nil || !strings.HasSuffix(spec.apex, ".") {
+		if spec.z == nil || !wire.IsFullyQualified(spec.apex) { // UF-014
 			return nil, fmt.Errorf("%w: zone %q needs a fully qualified apex and a zone", ErrConfig, spec.apex)
 		}
 		apex := normalize(spec.apex)

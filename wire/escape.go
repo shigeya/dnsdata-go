@@ -97,6 +97,16 @@ func IsFullyQualified(name string) bool {
 	return backslashes%2 == 0
 }
 
+// TrimFinalDot returns name without its final dot when that dot is not
+// escaped ([IsFullyQualified]), and name as it is otherwise: `a.` gives
+// `a`, `a\.` stays `a\.`.
+func TrimFinalDot(name string) string {
+	if IsFullyQualified(name) {
+		return name[:len(name)-1]
+	}
+	return name
+}
+
 // SplitLabels splits a name in presentation form into its labels,
 // left-most first, still in presentation form. Only a dot that is not
 // escaped separates labels, and a final such dot (the root) is dropped;

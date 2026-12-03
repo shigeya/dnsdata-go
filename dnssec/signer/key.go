@@ -21,10 +21,10 @@ import (
 	"errors"
 	"fmt"
 	"math/big"
-	"strings"
 
 	"github.com/shigeya/dnsdata-go/dnssec"
 	"github.com/shigeya/dnsdata-go/types"
+	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
 )
 
@@ -100,7 +100,7 @@ func GenerateKey(owner string, algorithm uint8, flags uint16) (*Key, error) {
 // ed25519.PrivateKey or *rsa.PrivateKey). algorithm 0 infers 13 / 14
 // from the ECDSA curve, 15 for Ed25519 and 8 for RSA.
 func NewKey(owner string, flags uint16, algorithm uint8, priv crypto.PrivateKey) (*Key, error) {
-	if !strings.HasSuffix(owner, ".") {
+	if !wire.IsFullyQualified(owner) { // `example\.` is relative (UF-014)
 		return nil, fmt.Errorf("%w: owner %q is not fully qualified", ErrSigner, owner)
 	}
 	if algorithm == 0 {

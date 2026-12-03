@@ -8,6 +8,7 @@ import (
 
 	"github.com/shigeya/dnsdata-go/dnssec"
 	"github.com/shigeya/dnsdata-go/types"
+	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
 )
 
@@ -83,7 +84,7 @@ func registerHandlers() {
 }
 
 func checkSignArgs(apex string, keys []*Key, opts Options) error {
-	if !strings.HasSuffix(apex, ".") {
+	if !wire.IsFullyQualified(apex) { // `example\.` is relative (UF-014)
 		return fmt.Errorf("%w: apex %q is not fully qualified", ErrSigner, apex)
 	}
 	if len(keys) == 0 {

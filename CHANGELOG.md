@@ -38,6 +38,12 @@ octets above 0x7f are now presented with escapes (UF-014).
 
 ### Fixed
 
+- A name whose last label ends in an escaped dot (`a\.`) is relative
+  everywhere a name is checked for being absolute (UF-014): the query
+  builder, the strict reader's `$ORIGIN`, `Zone.ReadString`'s owner
+  names, `signer.NewKey` / `GenerateKey` owners, the `SignZone` apex,
+  the `memory.New` apex, and `dnssec.EqualCanonicalNames`. They took the
+  escaped dot for the root label. New `wire.TrimFinalDot`.
 - A delegation whose authenticated DS RRset holds no DS with an
   algorithm and a digest type the library implements is Insecure,
   reason code `no-ds` (UF-017, RFC 4035 §5.2, RFC 6840 §5.2). It was

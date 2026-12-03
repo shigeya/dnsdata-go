@@ -173,7 +173,7 @@ func (st *strictState) directive(text string) error {
 	fields := strings.Fields(text)
 	switch strings.ToUpper(fields[0]) {
 	case "$ORIGIN":
-		if len(fields) != 2 || !strings.HasSuffix(fields[1], ".") {
+		if len(fields) != 2 || !wire.IsFullyQualified(fields[1]) { // UF-014
 			return fmt.Errorf("%w: $ORIGIN needs one absolute name", ErrPresentationFormat)
 		}
 		st.origin = fields[1]

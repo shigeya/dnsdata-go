@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/shigeya/dnsdata-go/types"
+	"github.com/shigeya/dnsdata-go/wire"
 )
 
 // Zone is a collection of resource records keyed by (owner name, RR type).
@@ -124,7 +125,7 @@ func (z *Zone) ReadString(text string) error {
 		if name == "@" {
 			return origin
 		}
-		if strings.HasSuffix(name, ".") {
+		if wire.IsFullyQualified(name) { // `a\.` is relative (UF-014)
 			return name
 		}
 		return name + "." + origin

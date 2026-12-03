@@ -44,7 +44,7 @@ func canonLabels(name string) []string {
 // but allocation-free for the common matching-owner case in NSEC
 // lookups.
 func EqualCanonicalNames(a, b string) bool {
-	return strings.EqualFold(strings.TrimSuffix(a, "."), strings.TrimSuffix(b, "."))
+	return strings.EqualFold(wire.TrimFinalDot(a), wire.TrimFinalDot(b)) // UF-014
 }
 
 // LabelCount returns the number of labels in name, excluding the root

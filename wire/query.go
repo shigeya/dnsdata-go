@@ -103,7 +103,7 @@ func ensureFQDN(name string) string {
 	if name == "" {
 		return "."
 	}
-	if name[len(name)-1] == '.' {
+	if IsFullyQualified(name) { // `a\.` is relative (UF-014)
 		return name
 	}
 	return name + "."
