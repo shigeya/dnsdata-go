@@ -111,6 +111,14 @@ var dsSupportCases = []dsSupportCase{
 		}
 	}, verifier.VerdictSecure, ""},
 
+	// The unknown digest type comes first and names the same key.
+	{"usable DS after one of an unknown digest type", func(t *testing.T, _ *reasonFixture, c *signedZone) []string {
+		return []string{
+			dsValue(t, c.key, c.key.Algorithm, unknownDigestType),
+			dsValue(t, c.key, c.key.Algorithm, digestTypeSHA256),
+		}
+	}, verifier.VerdictSecure, ""},
+
 	{"usable DS matching no key beside an unknown one", func(t *testing.T, f *reasonFixture, c *signedZone) []string {
 		other := newSignedZone(t, "other.com.", f.inception, f.expire)
 		return []string{
