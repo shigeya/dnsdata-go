@@ -6,6 +6,11 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.13.1] — 2026-12-03
+
+`wire.RDataToString` no longer panics on a malformed record. dnsdata-js
+had the same gaps and takes the same fix (UF-009).
+
 ### Fixed
 
 - `wire.RDataToString` no longer panics on malformed RDATA. A name in

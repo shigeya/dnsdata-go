@@ -310,6 +310,7 @@ release; [`CHANGELOG.md`](CHANGELOG.md) has the detail and
 | v0.11.0 | NSEC next names and SVCB / HTTPS targets keep their case on the wire (RFC 6840 §5.1); `wire.DomainNameToWirePreserveCase`; a zone signed by BIND with mixed-case names in `testdata/bind/` | UF-008 |
 | v0.12.0 | OPKEY RDATA (`draft-shigeya-dns-opkey-00`) on the TLSA codec: `zone.OPKEY` with `Usable` / `Check`, `NewOPKEY`, `DecodeOPKEYRData`, `OPKEYFromTLSA`, `MatchOPKEYSPKI`; `types.OPKEYType` (type value unallocated) | UP-021 |
 | v0.13.0 | UDP retransmission in the auth client: `auth.WithUDPAttempts` / `DefaultUDPAttempts` (3), `WithTimeout` per attempt (`DefaultTimeout` 2s, was 5s per server), stray datagrams skipped, context bounds the whole query; `dnsview -opkey` | UP-022, UP-021 |
+| v0.13.1 | `wire.RDataToString` checks RDATA bounds: a name past the end of its RDATA, or RDATA outside the message, is `ErrRData` instead of a panic or a misread name; shared vectors `testdata/rdata_bounds.json` | UF-009 |
 
 The DoH client (UP-007) shipped in v0.1.0 and its dnsdata-js port
 landed with the dnsdata-js refactor.
