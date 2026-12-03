@@ -6,6 +6,7 @@ import (
 
 	"github.com/shigeya/dnsdata-go/dnssec"
 	"github.com/shigeya/dnsdata-go/types"
+	"github.com/shigeya/dnsdata-go/wire"
 )
 
 // proveNoData attempts to prove from zone that no rrset of qtype is
@@ -304,8 +305,7 @@ func ancestorsOf(qname string) []string {
 	if qname == "" || qname == "." {
 		return []string{"."}
 	}
-	trimmed := strings.TrimSuffix(qname, ".")
-	labels := strings.Split(trimmed, ".")
+	labels := wire.SplitLabels(qname) // escaped dots stay in their label (UF-014)
 	out := make([]string, 0, len(labels)+1)
 	for i := 0; i < len(labels); i++ {
 		out = append(out, strings.Join(labels[i:], ".")+".")
@@ -374,11 +374,7 @@ func longestCommonAncestor(a, b string) string {
 // canonLabelsTrim splits name into lower-case labels left-to-right,
 // stripping any trailing dot.
 func canonLabelsTrim(name string) []string {
-	name = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(name), "."))
-	if name == "" {
-		return nil
-	}
-	return strings.Split(name, ".")
+	return wire.SplitLabels(strings.ToLower(strings.TrimSpace(name))) // UF-014
 }
 
 // labelCount returns the number of labels in name (root "." is 0).

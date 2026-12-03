@@ -7,25 +7,23 @@ import (
 
 	"github.com/shigeya/dnsdata-go/dnssec"
 	"github.com/shigeya/dnsdata-go/types"
+	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
 )
 
 // normalize lower-cases name and makes it fully qualified.
 func normalize(name string) string {
 	name = strings.ToLower(strings.TrimSpace(name))
-	if !strings.HasSuffix(name, ".") {
+	if !wire.IsFullyQualified(name) {
 		name += "."
 	}
 	return name
 }
 
-// labels returns name's labels, left-most first; the root has none.
+// labels returns name's labels, left-most first; the root has none. An
+// escaped dot stays in its label (UF-014).
 func labels(name string) []string {
-	trimmed := strings.TrimSuffix(name, ".")
-	if trimmed == "" {
-		return nil
-	}
-	return strings.Split(trimmed, ".")
+	return wire.SplitLabels(name)
 }
 
 // isAtOrBelow reports whether name equals ancestor or descends from it.

@@ -17,6 +17,16 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   query type change, and signatures over one RRset that came in answers
   to different queries merge under one key. Verdicts do not change.
   mailsec-probe does not read the evidence lists.
+- Domain names are presented and read with the RFC 1035 §5.1 escapes
+  (UF-014): a label octet `.` or `\` is written `\.` or `\\`, and an
+  octet outside 0x21–0x7e (white space, control octets, 0x80–0xff) as
+  `\DDD`; the name encoders, the zone readers and the label helpers read
+  `\X` and `\DDD`, and only a dot that is not escaped ends a label. So
+  every name survives decode → encode, and canonical order compares
+  the octets. Presentation strings and `Result` JSON values change for
+  names that hold such octets only (no shared vector does); a `\` in a
+  name passed in now starts an escape. New `wire.SplitLabels`,
+  `wire.UnescapeLabel`, `wire.IsFullyQualified` and `wire.ErrBadEscape`.
 
 ### Fixed
 

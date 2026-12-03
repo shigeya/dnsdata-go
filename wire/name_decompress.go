@@ -110,7 +110,7 @@ func assembleName(labels [][]byte) string {
 	var b strings.Builder
 	b.Grow(totalLen)
 	for _, l := range labels {
-		b.Write(l)
+		appendEscapedLabel(&b, l) // RFC 1035 §5.1 escapes (UF-014)
 		b.WriteByte('.')
 	}
 	return b.String()

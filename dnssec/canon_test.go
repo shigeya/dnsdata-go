@@ -36,6 +36,33 @@ func TestCompareCanonicalNames_RFC4034Section6_1(t *testing.T) {
 	}
 }
 
+// UF-014: the same RFC 4034 §6.1 order with the octets written as the
+// RFC writes them, \001 and \200, and with an escaped dot inside a label
+// (a\.b.example. is the label "a.b" under example., so it sorts before
+// b.example.).
+func TestCompareCanonicalNames_Escapes(t *testing.T) {
+	ordered := []string{
+		`a\.b.example.`,
+		"b.example.",
+		"z.example.",
+		`\001.z.example.`,
+		"*.z.example.",
+		`\200.z.example.`,
+	}
+	for i := 0; i+1 < len(ordered); i++ {
+		a, b := ordered[i], ordered[i+1]
+		if got := dnssec.CompareCanonicalNames(a, b); got >= 0 {
+			t.Errorf("CompareCanonicalNames(%q, %q) = %d, want < 0", a, b, got)
+		}
+	}
+	if n := dnssec.LabelCount(`a\.b.example.`); n != 2 {
+		t.Errorf("LabelCount(a\\.b.example.) = %d, want 2", n)
+	}
+	if got := dnssec.LastNLabels(`x.a\.b.example.`, 2); got != `a\.b.example.` {
+		t.Errorf("LastNLabels = %q, want a\\.b.example.", got)
+	}
+}
+
 func TestCompareCanonicalNames_CaseFold(t *testing.T) {
 	if got := dnssec.CompareCanonicalNames("EXAMPLE.com.", "example.COM."); got != 0 {
 		t.Errorf("expected 0, got %d", got)

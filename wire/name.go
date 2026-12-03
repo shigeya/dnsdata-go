@@ -3,6 +3,7 @@ package wire
 import (
 	"errors"
 	"fmt"
+	"strings"
 )
 
 // Errors returned by domain name codec functions.
@@ -36,38 +37,51 @@ func DomainNameToWirePreserveCase(name string) ([]byte, error) {
 	return domainNameToWire(name, func(b byte) byte { return b })
 }
 
-// domainNameToWire is the shared encoder; fold maps each label byte.
+// domainNameToWire is the shared encoder; fold maps each label octet.
+// A backslash starts an RFC 1035 §5.1 escape (\X or \DDD, UF-014); only
+// a dot that is not escaped ends a label.
 func domainNameToWire(name string, fold func(byte) byte) ([]byte, error) {
 	out := make([]byte, 0, len(name)+1)
+	label := make([]byte, 0, maxLabelLen)
 	l := len(name)
 	for i := 0; i < l; {
-		j := i
-		for j < l && name[j] != '.' {
-			j++
-		}
-		if labelLen := j - i; labelLen != 0 {
-			if labelLen > 63 {
-				return nil, fmt.Errorf("%w: %d octets", ErrLabelTooLong, labelLen)
+		label = label[:0]
+		for i < l && name[i] != '.' {
+			c := name[i]
+			i++
+			if c == '\\' {
+				var err error
+				if c, i, err = unescapeAt(name, i-1); err != nil {
+					return nil, err
+				}
 			}
-			out = append(out, byte(labelLen))
-			for k := i; k < j; k++ {
-				out = append(out, fold(name[k]))
-			}
+			label = append(label, fold(c))
 		}
-		if j < l { // consumed a dot
-			i = j + 1
+		if len(label) != 0 {
+			if len(label) > maxLabelLen {
+				return nil, fmt.Errorf("%w: %d octets", ErrLabelTooLong, len(label))
+			}
+			out = append(out, byte(len(label)))
+			out = append(out, label...)
+		}
+		if i < l { // consumed a dot
+			i++
 			if i == l { // trailing dot → absolute name
 				out = append(out, 0x00)
 			}
-		} else {
-			i = j
 		}
 	}
-	if len(out) > 255 {
+	if len(out) > maxNameLen {
 		return nil, fmt.Errorf("%w: %d octets", ErrNameTooLong, len(out))
 	}
 	return out, nil
 }
+
+// Name limits of RFC 1035 §2.3.4.
+const (
+	maxLabelLen = 63
+	maxNameLen  = 255
+)
 
 // WireToDomainName decodes an uncompressed DNS name from wire format.
 // The returned string ends with a dot iff the input was terminated by a
@@ -75,14 +89,16 @@ func domainNameToWire(name string, fold func(byte) byte) ([]byte, error) {
 //
 // Returns [ErrCompressed] if a compression pointer (top two bits = 11) is
 // encountered and [ErrTruncated] if the buffer ends mid-label.
+//
+// Label octets are presented with the RFC 1035 §5.1 escapes (UF-014).
 func WireToDomainName(wire []byte) (string, error) {
-	var out []byte
+	var out strings.Builder
 	l := len(wire)
 	for i := 0; i < l; {
 		s := wire[i]
 		switch {
 		case s == 0x00:
-			out = append(out, '.')
+			out.WriteByte('.')
 			i++
 		case s&0xC0 != 0:
 			return "", fmt.Errorf("%w at offset %d", ErrCompressed, i)
@@ -91,14 +107,14 @@ func WireToDomainName(wire []byte) (string, error) {
 				return "", fmt.Errorf("%w: label of %d octets at offset %d", ErrTruncated, s, i)
 			}
 			if i != 0 {
-				out = append(out, '.')
+				out.WriteByte('.')
 			}
 			i++
-			out = append(out, wire[i:i+int(s)]...)
+			appendEscapedLabel(&out, wire[i:i+int(s)])
 			i += int(s)
 		}
 	}
-	return string(out), nil
+	return out.String(), nil
 }
 
 // asciiToLower lowercases an ASCII letter and passes other bytes

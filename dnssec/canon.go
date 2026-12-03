@@ -3,6 +3,7 @@ package dnssec
 import (
 	"strings"
 
+	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
 )
 
@@ -31,15 +32,11 @@ func CompareCanonicalNames(a, b string) int {
 	return zone.CompareCanonicalNames(a, b)
 }
 
-// canonLabels splits name on "." after lower-casing and trimming the
-// trailing root dot, then returns the labels in their original order
-// (left-most first). An empty name or bare "." returns nil.
+// canonLabels lower-cases name and splits it into its labels, left-most
+// first, at the dots that are not escaped ([wire.SplitLabels], UF-014).
+// An empty name or bare "." returns nil.
 func canonLabels(name string) []string {
-	name = strings.ToLower(strings.TrimSuffix(name, "."))
-	if name == "" {
-		return nil
-	}
-	return strings.Split(name, ".")
+	return wire.SplitLabels(strings.ToLower(name))
 }
 
 // EqualCanonicalNames reports whether a and b are equal in DNSSEC

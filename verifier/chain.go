@@ -10,6 +10,7 @@ import (
 
 	"github.com/shigeya/dnsdata-go/dnssec"
 	"github.com/shigeya/dnsdata-go/types"
+	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
 )
 
@@ -763,8 +764,7 @@ func descendantZones(qname string) []string {
 	if qname == "." {
 		return nil
 	}
-	trimmed := strings.TrimSuffix(qname, ".")
-	labels := strings.Split(trimmed, ".")
+	labels := wire.SplitLabels(qname) // escaped dots stay in their label (UF-014)
 	out := make([]string, 0, len(labels))
 	for i := len(labels) - 1; i >= 0; i-- {
 		out = append(out, strings.Join(labels[i:], ".")+".")
@@ -778,7 +778,7 @@ func normalizeQName(s string) string {
 	if s == "" {
 		return "."
 	}
-	if s[len(s)-1] != '.' {
+	if !wire.IsFullyQualified(s) {
 		s += "."
 	}
 	return s

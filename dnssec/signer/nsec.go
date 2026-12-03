@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	"github.com/shigeya/dnsdata-go/types"
+	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
 )
 
@@ -30,11 +31,7 @@ func isGeneratedType(t uint16) bool {
 // labelsOf returns name's labels, lower-cased, right-most last; the root
 // has none.
 func labelsOf(name string) []string {
-	name = strings.ToLower(strings.TrimSuffix(name, "."))
-	if name == "" {
-		return nil
-	}
-	return strings.Split(name, ".")
+	return wire.SplitLabels(strings.ToLower(name)) // escaped dots stay in their label (UF-014)
 }
 
 // isAtOrBelow reports whether name equals ancestor or is a descendant

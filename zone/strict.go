@@ -201,7 +201,7 @@ func (st *strictState) qualify(name string) (string, error) {
 			return "", fmt.Errorf("%w: @ without $ORIGIN", ErrPresentationFormat)
 		}
 		name = st.origin
-	case strings.HasSuffix(name, "."):
+	case wire.IsFullyQualified(name):
 	case st.origin == "":
 		return "", fmt.Errorf("%w: relative owner %q without $ORIGIN", ErrPresentationFormat, name)
 	case st.origin == ".":
@@ -209,7 +209,7 @@ func (st *strictState) qualify(name string) (string, error) {
 	default:
 		name += "." + st.origin
 	}
-	if name != "." && slices.Contains(strings.Split(strings.TrimSuffix(name, "."), "."), "") {
+	if name != "." && slices.Contains(wire.SplitLabels(name), "") {
 		return "", fmt.Errorf("%w: owner %q has an empty label", ErrPresentationFormat, name)
 	}
 	if _, err := wire.DomainNameToWire(name); err != nil {

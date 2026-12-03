@@ -24,14 +24,31 @@ func CompareCanonicalNames(a, b string) int {
 	return cmp.Compare(len(la), len(lb))
 }
 
-// canonicalLabels lower-cases name and splits it into labels, left-most
-// first. The root yields no labels.
+// canonicalLabels splits name into its labels, left-most first, each as
+// its octets (escapes read, UF-014) with ASCII letters lower-cased, which
+// RFC 4034 §6.1 compares. The root yields no labels. A label whose
+// escape is malformed is compared as written.
 func canonicalLabels(name string) []string {
-	name = strings.ToLower(strings.TrimSuffix(name, "."))
-	if name == "" {
-		return nil
+	labels := wire.SplitLabels(name)
+	for i, l := range labels {
+		if octets, err := wire.UnescapeLabel(l); err == nil {
+			l = octets
+		}
+		labels[i] = asciiLower(l)
 	}
-	return strings.Split(name, ".")
+	return labels
+}
+
+// asciiLower lower-cases the ASCII letters of s and leaves every other
+// octet as it is (strings.ToLower would rewrite octets above 0x7f).
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'A' && c <= 'Z' {
+			b[i] = c + ('a' - 'A')
+		}
+	}
+	return string(b)
 }
 
 // canonicalRecord pairs a record with its encoded RDATA for sorting.
