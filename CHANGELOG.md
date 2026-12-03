@@ -6,8 +6,10 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-To be released as v0.14.0, together with dnsdata-js v0.14.0: the minor
-version again means the same features in both. An alias to an empty
+## [0.14.0] — 2026-12-03
+
+Released together with dnsdata-js 0.14.0: the minor version again
+means the same features in both. An alias to an empty
 or root target is Bogus, as dnsdata-js already had it (UF-010), and
 the OPKEY RR type is gone, since draft -01 publishes OPKEY RDATA only
 as TLSA (UP-021). Both change what callers see, hence a minor release.

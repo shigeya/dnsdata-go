@@ -311,7 +311,7 @@ release; [`CHANGELOG.md`](CHANGELOG.md) has the detail and
 | v0.12.0 | OPKEY RDATA (`draft-shigeya-dns-opkey-00`) on the TLSA codec: `zone.OPKEY` with `Usable` / `Check`, `NewOPKEY`, `DecodeOPKEYRData`, `OPKEYFromTLSA`, `MatchOPKEYSPKI`; `types.OPKEYType` (type value unallocated) | UP-021 |
 | v0.13.0 | UDP retransmission in the auth client: `auth.WithUDPAttempts` / `DefaultUDPAttempts` (3), `WithTimeout` per attempt (`DefaultTimeout` 2s, was 5s per server), stray datagrams skipped, context bounds the whole query; `dnsview -opkey` | UP-022, UP-021 |
 | v0.13.1 | `wire.RDataToString` checks RDATA bounds: a name past the end of its RDATA, or RDATA outside the message, is `ErrRData` instead of a panic or a misread name; shared vectors `testdata/rdata_bounds.json` | UF-009 |
-| v0.14.0 (unreleased) | An empty, blank or root CNAME / DNAME target is Bogus (`alias-target-invalid`), as in dnsdata-js; `reasonCode` in the shared signed vectors; the OPKEY RR type (`types.OPKEYType` and the mnemonic) removed, OPKEY RDATA on TLSA kept | UF-010, UP-021 |
+| v0.14.0 | An empty, blank or root CNAME / DNAME target is Bogus (`alias-target-invalid`), as in dnsdata-js; `reasonCode` in the shared signed vectors; the OPKEY RR type (`types.OPKEYType` and the mnemonic) removed, OPKEY RDATA on TLSA kept | UF-010, UP-021 |
 
 The DoH client (UP-007) shipped in v0.1.0 and its dnsdata-js port
 landed with the dnsdata-js refactor.
