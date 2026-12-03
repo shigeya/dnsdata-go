@@ -187,6 +187,17 @@ func (k *DNSKey) PublicKey() (crypto.PublicKey, error) {
 	return nil, fmt.Errorf("%w: algorithm %d", ErrUnsupportedAlgorithm, k.Algorithm)
 }
 
+// SupportsAlgorithm reports whether this package can verify signatures
+// of the DNSSEC algorithm: the algorithms [DNSKey.PublicKey] decodes.
+func SupportsAlgorithm(algorithm uint8) bool {
+	switch algorithm {
+	case types.AlgoED25519, types.AlgoECDSAP256SHA256, types.AlgoECDSAP384SHA384,
+		types.AlgoRSASHA1, types.AlgoRSASHA1NSEC3SHA1, types.AlgoRSASHA256, types.AlgoRSASHA512:
+		return true
+	}
+	return false
+}
+
 // SetPrivateKey attaches a private key for use with [DNSKey.Sign]. The
 // key's type must match the DNSKey's algorithm:
 //

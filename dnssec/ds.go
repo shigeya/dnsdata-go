@@ -116,6 +116,13 @@ func (d *DS) Clone() zone.RecordHandler {
 	}
 }
 
+// SupportsDigestType reports whether [DS.VerifyDigest] implements the DS
+// digest type.
+func SupportsDigestType(digestType uint8) bool {
+	_, err := dsHash(digestType)
+	return err == nil
+}
+
 // dsHash returns a fresh hash.Hash matching a DS DigestType, or
 // [ErrUnsupportedAlgorithm] for unknown types.
 //

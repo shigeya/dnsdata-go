@@ -67,6 +67,8 @@ work shows as v0.4.0.
 | [UF-014](#uf-014) | Domain names are presented without the RFC 1035 §5.1 escapes and read without them, so a label holding white space or `.` changes on decode → encode (and in dnsdata-rs every octet above 0x7f, which becomes U+FFFD; dnsdata-js also 0xa0). Undecided: fixing it changes presentation and JSON values of such names | `wire/dns_wire.ts` (`parse_domain_name`, `encode_domain_name`) | bug | undecided | — | — | — |
 | [UF-015](#uf-015) | A DoH or DoT query cut short by the caller's context deadline is reported by the verifier as `ErrResolver`, not `ErrChainTimeout`: the clients kept the context's error out of the chain | `verifier/chain.ts` (`load_records`; not affected) | bug | fixed in Go; dnsdata-js and dnsdata-rs not affected (js pins it in a test) | main | — | — |
 | [UF-016](#uf-016) | `NewRRSig` (and `Zone.SignRR`) set the RRSIG Labels to the number of dots: one too many for the root and for a wildcard owner, so an RRSIG made at `*.example.` did not verify the answers synthesised from it (RFC 4034 §3.1.3) | `dnssec/rrsig.ts` (signing constructor) | bug | fixed in Go and dnsdata-js; dnsdata-rs not affected | main | main | — |
+| [UF-017](#uf-017) | A delegation whose DS RRset holds no DS with an implemented algorithm and digest type is Bogus (`ds-mismatch`, or an unsupported-algorithm error for an Ed448 DS) instead of Insecure (RFC 4035 §5.2, RFC 6840 §5.2). Fixed narrowly: Insecure `no-ds` only when no DS is usable | `verifier/chain.ts` | bug | fixed in Go | main | — | — |
+| [UF-017](#uf-017) | A delegation whose DS RRset holds no DS with an implemented algorithm and digest type is Bogus (`ds-mismatch`, or an unsupported-algorithm error for an Ed448 DS) instead of Insecure (RFC 4035 §5.2, RFC 6840 §5.2). Fixed narrowly: Insecure `no-ds` only when no DS is usable | `verifier/chain.ts` | bug | fixed in Go | main | — | — |
 
 UF status legend:
 
@@ -535,6 +537,26 @@ Wrapping the inner error with `%w` alone would go too far the other way: the HTT
 **dnsdata-rs:** not affected (`Rrsig::new` follows the RFC).
 
 **Tracking:** fixed in Go and dnsdata-js (on main); dnsdata-rs not affected.
+
+---
+
+## UF-017
+
+### A DS RRset with no usable DS is Bogus, not Insecure
+
+**TS source:** `packages/core/src/verifier/chain.ts` (the descent into a child zone). Go: `verifier/chain.go::descendInto`; dnsdata-rs: `verifier/chain.rs`.
+
+**Problem.** RFC 4035 §5.2: when a validator supports none of the algorithms in an authenticated DS RRset, there is no supported authentication path from the parent to the child, and the validator treats it as it would an authenticated proof that no DS exists, that is, Insecure. RFC 6840 §5.2 says the same of DS digest types. The verifier matched the child's DNSKEYs against every DS without asking whether it could use the DS at all, so a DS RRset holding only an unknown algorithm (such as 253) or an unimplemented digest type (such as 3, GOST) matched no key: Bogus, `ds-mismatch`. A DS of a registered algorithm the library cannot verify (Ed448, 16) did match its key, since the digest needs no public key; the DNSKEY RRset then failed with an unsupported-algorithm error, and `Validate` returned that error with an Indeterminate result.
+
+The DNSKEY side has no further hole of the same kind: once a usable DS has authenticated a key, the zone must sign each RRset with that key's algorithm (RFC 4035 §2.2), so an RRset signed only with algorithms the library lacks is not a missing path and keeps today's answer.
+
+**Fix.** Narrow: only when every DS of the RRset parses and none has both an implemented algorithm and an implemented digest type, the delegation is Insecure, with the reason code `no-ds` (the code of a proven absence of DS, which RFC 4035 §5.2 makes it equal to; no new code) and an `insecureReason` that names the DS RRset. One usable DS keeps the usual checks: it authenticates a key, or the delegation is Bogus as before (`ds-mismatch` when it matches no key). The JSON shape of a Result is unchanged. Go adds `dnssec.SupportsAlgorithm` and `dnssec.SupportsDigestType` (algorithms 5, 7, 8, 10, 13, 14, 15; digest types 1, 2, 4).
+
+**Consumers.** mailsec-probe sees Insecure (`no-ds`) where it saw Bogus (`ds-mismatch`), or a Validate error for an Ed448-only DS, for a domain whose parent publishes only DS records the library cannot use; nothing changes for a domain with one usable DS.
+
+**Go-side handling.** `verifier/chain.go` (`dsSetUnusable`, checked after the DS RRset verifies), `dnssec/dnskey.go`, `dnssec/ds.go`. Test `verifier/ds_support_test.go::TestValidate_DSWithoutSupportedAlgorithm`: unknown algorithm only, unknown digest type only, both, and an Ed448 key with its DS are Insecure `no-ds` at the child (the first three failed before the fix as Bogus `ds-mismatch`, the last with an unsupported-algorithm error); a usable DS beside an unknown one is Secure, and a usable DS that matches no key beside an unknown one is still Bogus `ds-mismatch`.
+
+**Tracking:** fixed in Go (on main).
 
 ---
 

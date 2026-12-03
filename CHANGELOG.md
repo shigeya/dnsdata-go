@@ -20,6 +20,14 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- A delegation whose authenticated DS RRset holds no DS with an
+  algorithm and a digest type the library implements is Insecure,
+  reason code `no-ds` (UF-017, RFC 4035 §5.2, RFC 6840 §5.2). It was
+  Bogus (`ds-mismatch`), or for an Ed448 DS a `Validate` error with an
+  Indeterminate result. One usable DS keeps the usual checks, so a
+  usable DS that matches no key is still Bogus. New
+  `dnssec.SupportsAlgorithm` and `dnssec.SupportsDigestType` say what
+  is implemented.
 - `Result.Evidence` lists each DNSKEY, DS and RRSIG value once
   (UF-011). Before, a value was listed again for every CNAME / DNAME
   hop (each hop walks from the root), and when two answers carried the

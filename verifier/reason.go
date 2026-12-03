@@ -10,7 +10,9 @@ import (
 // maps to a sentinel that [Result.Err] wraps (ErrBogus alone where none
 // is named).
 const (
-	// CodeNoDS: Insecure delegation proven by NSEC / NSEC3 → [ErrNoDS].
+	// CodeNoDS: Insecure delegation proven by NSEC / NSEC3, or whose DS
+	// RRset holds no DS of an implemented algorithm and digest type
+	// (RFC 4035 §5.2; UF-017) → [ErrNoDS].
 	CodeNoDS = "no-ds"
 	// CodeNoDNSKEY: a child zone with a DS has no DNSKEY → [ErrNoDNSKEY].
 	CodeNoDNSKEY = "no-dnskey"

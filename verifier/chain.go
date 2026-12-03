@@ -371,6 +371,11 @@ func (v *Verifier) descendInto(ctx context.Context, parentZone *dnssec.Zone, par
 		result.ReasonCode = dsCheck.code
 		return d, nil
 	}
+	if dsSetUnusable(parentZone, childName) {
+		result.InsecureReason = fmt.Sprintf(
+			"no DS for %s at %s has a supported algorithm and digest type", childName, parentName)
+		return descent{status: descendInsecure, sigs: dsCheck.sigs}, nil
+	}
 
 	// Load DNSKEY for child into a new zone parented at parentZone so
 	// dnssec.Zone.verifyDelegationSigner can find DS records via the
@@ -446,6 +451,26 @@ func (v *Verifier) noDSDescent(parentZone *dnssec.Zone, childName string, result
 		return descent{status: descendInsecure}
 	}
 	return descent{status: descendNoCut}
+}
+
+// dsSetUnusable reports whether every DS for childName in parentZone
+// parses and none has both an algorithm and a digest type this library
+// implements. Such a delegation has no supported authentication path
+// and is treated as if no DS existed: Insecure (RFC 4035 §5.2,
+// RFC 6840 §5.2; UF-017). A DS whose algorithm is implemented keeps the
+// usual DS / DNSKEY checks, so a key it matches whose signature does not
+// verify is still Bogus.
+func dsSetUnusable(parentZone *dnssec.Zone, childName string) bool {
+	for _, rr := range parentZone.FindRRSet(childName, types.TypeDS) {
+		ds, ok := parentZone.Handler(rr).(*dnssec.DS)
+		if !ok {
+			return false
+		}
+		if dnssec.SupportsAlgorithm(ds.Algorithm) && dnssec.SupportsDigestType(ds.DigestType) {
+			return false
+		}
+	}
+	return true
 }
 
 // keyMatchCode names why [matchKSKWithDS] found no key.
