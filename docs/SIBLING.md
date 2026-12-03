@@ -5,11 +5,14 @@ sibling implementations of the same library, maintained side-by-side. Both
 are first-class implementations — neither is permanently "upstream":
 
 ```
-wide-cpp-lib (C++) → dnsdata-js (TypeScript) → dnsdata-go (Go)
+wide-cpp-lib (C++) → dnsdata-js (TypeScript) → dnsdata-go (Go) → dnsdata-rs (Rust)
 ```
 
 Both descend from `wide-cpp-lib` (C++) and share the `~/.dnsdata/` on-disk
 location so root trust anchors and similar artifacts are interoperable.
+
+[`dnsdata-rs`](https://github.com/shigeya/dnsdata-rs) is the third sibling;
+see [The Rust sibling](#the-rust-sibling) below.
 
 The cross-repo design contract, source-of-truth assignments, and the
 overall port-back policy are described in the workspace-level
@@ -99,6 +102,32 @@ names, argument order, optionality semantics), output formats (wire bytes,
 presentation strings), supported RR-type set, error category meanings,
 DNSSEC verdict spellings (`"secure"` / `"secure-nodata"` /
 `"secure-nxdomain"` / `"insecure"` / `"bogus"` / `"indeterminate"`).
+
+## The Rust sibling
+
+[`dnsdata-rs`](https://github.com/shigeya/dnsdata-rs) is ported from
+`dnsdata-go`, package by package (`<pkg>/<file>.go` → `<pkg>/<file>.rs`),
+with the Go tests ported alongside. Until its feature set catches up it
+follows Go and does not originate features; after that the three are
+maintained as equals.
+
+- **Fixes.** A fix found in any of the three is filed in
+  [`UPSTREAM_FEEDBACK.md`](../UPSTREAM_FEEDBACK.md), and whether it goes
+  into the other two is decided and recorded there at once (the `rs`
+  column of the summary tables). Security fixes ship in all three on the
+  same day; where dnsdata-rs does not have the area yet, the entry says so.
+- **Shared vectors.** `testdata/` here is the source. dnsdata-js and
+  dnsdata-rs hold byte-identical copies and never edit them; a fix that can
+  be expressed as a vector is added here first, and is in sync once all
+  three pass it.
+- **Contract.** The same output must be byte-for-byte identical in Rust:
+  the `Result` JSON, verdict and reason-code strings, presentation strings
+  and wire output. Names and error types follow Rust idioms (`Result<T, E>`
+  and `is_*` tests for sentinel errors, futures dropped to cancel, a
+  caller-supplied clock instead of `time.Now`).
+- **Versions.** dnsdata-rs uses its own 0.x versions until it catches up,
+  then jumps to the minor version dnsdata-go and dnsdata-js share at that
+  point, and the three keep the same numbers from then on.
 
 ## Feature origin tagging
 
