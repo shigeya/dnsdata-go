@@ -20,7 +20,7 @@ the Go and TypeScript ones share the `~/.dnsdata/` on-disk location.
 
 ## Status
 
-v0.15.0 — full end-to-end DNSSEC chain validation with NSEC / NSEC3
+v0.16.0 — full end-to-end DNSSEC chain validation with NSEC / NSEC3
 negative-proof support, CNAME / DNAME chasing, and wildcard-synthesised
 positive answer validation. DoH, DNS-over-TLS and plain UDP / TCP
 transports, and a `dnsview` diagnostic command.
