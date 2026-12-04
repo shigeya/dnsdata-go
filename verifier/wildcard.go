@@ -7,6 +7,27 @@ import (
 	"github.com/shigeya/dnsdata-go/types"
 )
 
+// provenWildcard checks the verified (owner, rrtype) rrset of z, the
+// zone named zoneName, for wildcard synthesis. It returns (nil, nil) for
+// an rrset that was not synthesised, the proven [WildcardInfo] for one
+// that was, and a Bogus outcome ([CodeWildcardProofMissing]) when the
+// next-closer name is not proven absent (RFC 4035 §5.3.4). The terminal
+// answer and each alias hop go through it.
+func (v *Verifier) provenWildcard(z *dnssec.Zone, zoneName, owner string, rrtype uint16) (*WildcardInfo, *hopOutcome) {
+	wc := detectWildcard(z, owner, rrtype)
+	if wc == nil {
+		return nil, nil
+	}
+	proven, reason := v.proveQnameNonExistence(z, wc.NextCloser)
+	if !proven {
+		return nil, bogusOutcome(zoneName,
+			fmt.Sprintf("wildcard synthesis at %s lacks non-existence proof for %s", wc.Source, wc.NextCloser),
+			CodeWildcardProofMissing)
+	}
+	wc.ProofReason = reason
+	return wc, nil
+}
+
 // detectWildcard reports whether the (qname, qtype) rrset in z was
 // produced by wildcard expansion, by comparing the covering RRSIG's
 // Labels field with qname's label count (RFC 4034 §3.1.3,

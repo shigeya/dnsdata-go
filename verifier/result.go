@@ -152,6 +152,14 @@ type AliasStep struct {
 	// useful for callers that want to know exactly which hop turned
 	// Insecure or Bogus when the final verdict is the worst-of.
 	Verdict Verdict `json:"verdict"`
+
+	// Wildcard is non-nil when this hop's CNAME or DNAME record was
+	// synthesised from a wildcard (RFC 4592 §3.3.3), detected and proven
+	// as for [Result.Wildcard], which describes only the terminal answer.
+	// A synthesised alias record whose next-closer name is not proven
+	// absent makes the hop Bogus ([CodeWildcardProofMissing]) and is not
+	// followed.
+	Wildcard *WildcardInfo `json:"wildcard,omitempty"`
 }
 
 // ZoneStep summarises one zone on the chain.

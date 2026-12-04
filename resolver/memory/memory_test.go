@@ -77,6 +77,8 @@ var verdictCases = []struct {
 	{"wildcard without the type", "x.wild.example.test.", types.TypeTXT, verifier.VerdictSecureNoData},
 	{"empty non-terminal", "wild.example.test.", types.TypeA, verifier.VerdictSecureNoData},
 	{"CNAME followed", "alias.example.test.", types.TypeA, verifier.VerdictSecure},
+	{"wildcard CNAME followed", "x.wc.example.test.", types.TypeA, verifier.VerdictSecure},
+	{"wildcard CNAME to a wildcard", "x.wcw.example.test.", types.TypeA, verifier.VerdictSecure},
 	{"unsigned delegation", "www.insecure.test.", types.TypeA, verifier.VerdictInsecure},
 }
 
@@ -126,7 +128,8 @@ func TestHierarchy_VerdictsNSEC3(t *testing.T) {
 func TestHierarchy_VerdictsNSEC3OptOut(t *testing.T) {
 	checkVerdicts(t, buildHierarchyWith(t, &signer.NSEC3Options{OptOut: true}),
 		"name does not exist", "name does not exist in the parent",
-		"wildcard expansion", "wildcard without the type")
+		"wildcard expansion", "wildcard without the type",
+		"wildcard CNAME followed", "wildcard CNAME to a wildcard")
 }
 
 // C-7: Result.Answer is the RRset that was validated — after a CNAME

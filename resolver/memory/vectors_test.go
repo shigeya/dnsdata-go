@@ -7,6 +7,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -40,28 +41,46 @@ type vectorCase struct {
 	Verdict string `json:"verdict"`
 	// ReasonCode, when set, is the Result's reasonCode the case expects.
 	ReasonCode string `json:"reasonCode,omitempty"`
+	// Wildcard, when set, is the source of the Result's wildcard ("" for
+	// no wildcard).
+	Wildcard *string `json:"wildcard,omitempty"`
+	// AliasWildcards, when set, lists the source of each alias hop's
+	// wildcard, one per hop in order ("" for a hop with none).
+	AliasWildcards []string `json:"aliasWildcards,omitempty"`
 }
 
+func ptr(s string) *string { return &s }
+
+const clockNow = "2026-06-01T00:00:00Z"
+
 var vectorCases = []vectorCase{
-	{"www.example.test.", 1, "2026-06-01T00:00:00Z", "secure", ""},
-	{"key.example.test.", 65400, "2026-06-01T00:00:00Z", "secure", ""},
-	{"nope.example.test.", 1, "2026-06-01T00:00:00Z", "secure-nxdomain", ""},
-	{"www.example.test.", 15, "2026-06-01T00:00:00Z", "secure-nodata", ""},
-	{"x.wild.example.test.", 1, "2026-06-01T00:00:00Z", "secure", ""},
-	{"alias.example.test.", 1, "2026-06-01T00:00:00Z", "secure", ""},
-	{"www.insecure.test.", 1, "2026-06-01T00:00:00Z", "insecure", ""},
-	{"www.example.test.", 1, "2036-06-01T00:00:00Z", "bogus", ""},
-	{"www.example.test.", 1, "2025-06-01T00:00:00Z", "bogus", ""},
+	{QName: "www.example.test.", QType: 1, Clock: clockNow, Verdict: "secure"},
+	{QName: "key.example.test.", QType: 65400, Clock: clockNow, Verdict: "secure"},
+	{QName: "nope.example.test.", QType: 1, Clock: clockNow, Verdict: "secure-nxdomain"},
+	{QName: "www.example.test.", QType: 15, Clock: clockNow, Verdict: "secure-nodata"},
+	{QName: "x.wild.example.test.", QType: 1, Clock: clockNow, Verdict: "secure", Wildcard: ptr("*.wild.example.test.")},
+	{QName: "alias.example.test.", QType: 1, Clock: clockNow, Verdict: "secure",
+		Wildcard: ptr(""), AliasWildcards: []string{""}},
+	// UP-024: the CNAME is synthesised from a wildcard, the answer is not.
+	{QName: "x.wc.example.test.", QType: 1, Clock: clockNow, Verdict: "secure",
+		Wildcard: ptr(""), AliasWildcards: []string{"*.wc.example.test."}},
+	// Both the CNAME and the answer it leads to are synthesised.
+	{QName: "x.wcw.example.test.", QType: 1, Clock: clockNow, Verdict: "secure",
+		Wildcard: ptr("*.wild.example.test."), AliasWildcards: []string{"*.wcw.example.test."}},
+	{QName: "www.insecure.test.", QType: 1, Clock: clockNow, Verdict: "insecure"},
+	{QName: "www.example.test.", QType: 1, Clock: "2036-06-01T00:00:00Z", Verdict: "bogus"},
+	{QName: "www.example.test.", QType: 1, Clock: "2025-06-01T00:00:00Z", Verdict: "bogus"},
 	// UF-010: a CNAME or DNAME to the root is an invalid target.
-	{"toroot.example.test.", 1, "2026-06-01T00:00:00Z", "bogus", "alias-target-invalid"},
-	{"x.dn.example.test.", 1, "2026-06-01T00:00:00Z", "bogus", "alias-target-invalid"},
+	{QName: "toroot.example.test.", QType: 1, Clock: clockNow, Verdict: "bogus", ReasonCode: "alias-target-invalid"},
+	{QName: "x.dn.example.test.", QType: 1, Clock: clockNow, Verdict: "bogus", ReasonCode: "alias-target-invalid"},
 }
 
 const vectorDescription = "Signed hierarchy shared by dnsdata-go, dnsdata-js, and dnsdata-rs: a private root " +
 	"(trust anchor in root-anchors.json), test., and example.test., signed with the BIND keys in keys/ for " +
 	"2026-01-01..2036-01-01. Serve the three zone files from an in-memory authority, validate each " +
-	"case at its clock, and expect the verdict and, where given, the reasonCode. " +
-	"Keep these files byte-identical in every repository."
+	"case at its clock, and expect the verdict and, where given, the reasonCode, the source of the " +
+	"Result's wildcard (wildcard; \"\" for none) and the source of each alias hop's wildcard in order " +
+	"(aliasWildcards; \"\" for none). Keep these files byte-identical in every repository."
 
 func TestSignedVectors(t *testing.T) {
 	if *update {
@@ -93,8 +112,37 @@ func TestSignedVectors(t *testing.T) {
 			if c.ReasonCode != "" && res.ReasonCode != c.ReasonCode {
 				t.Errorf("reasonCode %q, want %q (%s)", res.ReasonCode, c.ReasonCode, res.BogusReason)
 			}
+			checkVectorWildcards(t, c, res)
 		})
 	}
+}
+
+// checkVectorWildcards compares the wildcard sources a case expects, when
+// it gives them, with the Result's.
+func checkVectorWildcards(t *testing.T, c vectorCase, res *verifier.Result) {
+	t.Helper()
+	if c.Wildcard != nil {
+		if got := wildcardSource(res.Wildcard); got != *c.Wildcard {
+			t.Errorf("wildcard %q, want %q", got, *c.Wildcard)
+		}
+	}
+	if c.AliasWildcards == nil {
+		return
+	}
+	got := make([]string, len(res.Aliases))
+	for i, a := range res.Aliases {
+		got[i] = wildcardSource(a.Wildcard)
+	}
+	if !slices.Equal(got, c.AliasWildcards) {
+		t.Errorf("alias wildcards %q, want %q", got, c.AliasWildcards)
+	}
+}
+
+func wildcardSource(w *verifier.WildcardInfo) string {
+	if w == nil {
+		return ""
+	}
+	return w.Source
 }
 
 func loadVectorAuthority(t *testing.T) *memory.Authority {

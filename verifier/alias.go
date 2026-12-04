@@ -46,12 +46,17 @@ func (v *Verifier) tryCNAME(currentZone *dnssec.Zone, currentName, qname string,
 	if !check.ok {
 		return nil, bogusOutcome(currentName, fmt.Sprintf("RRSIG over %s/CNAME did not verify", qname), check.code), nil
 	}
+	wc, bogus := v.provenWildcard(currentZone, currentName, qname, types.TypeCNAME)
+	if bogus != nil {
+		return nil, bogus, nil
+	}
 
 	alias := &AliasStep{
-		Type:   "cname",
-		From:   qname,
-		Target: target,
-		Zone:   currentName,
+		Type:     "cname",
+		From:     qname,
+		Target:   target,
+		Zone:     currentName,
+		Wildcard: wc,
 	}
 	return alias, &hopOutcome{Verdict: VerdictSecure, Alias: alias}, nil
 }
@@ -87,6 +92,10 @@ func (v *Verifier) tryDNAME(currentZone *dnssec.Zone, currentName, qname string,
 		if !check.ok {
 			return nil, bogusOutcome(currentName, fmt.Sprintf("RRSIG over %s/DNAME did not verify", anc), check.code), nil
 		}
+		wc, bogus := v.provenWildcard(currentZone, currentName, anc, types.TypeDNAME)
+		if bogus != nil {
+			return nil, bogus, nil
+		}
 
 		synth := synthesiseDNAMETarget(qname, anc, target)
 		if synth == "" {
@@ -94,10 +103,11 @@ func (v *Verifier) tryDNAME(currentZone *dnssec.Zone, currentName, qname string,
 				fmt.Sprintf("DNAME at %s could not synthesise target for %s", anc, qname), CodeAliasTargetInvalid), nil
 		}
 		alias := &AliasStep{
-			Type:   "dname",
-			From:   anc,
-			Target: synth,
-			Zone:   currentName,
+			Type:     "dname",
+			From:     anc,
+			Target:   synth,
+			Zone:     currentName,
+			Wildcard: wc,
 		}
 		return alias, &hopOutcome{Verdict: VerdictSecure, Alias: alias}, nil
 	}

@@ -248,17 +248,11 @@ func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, cu
 		// wildcard synthesis, RFC 4035 §5.3.4 also requires a proof
 		// that the next-closer name does not exist — otherwise the
 		// wildcard rrset could be replayed at any non-existent name.
-		if wc := detectWildcard(currentZone, qname, qtype); wc != nil {
-			proven, reason := v.proveQnameNonExistence(currentZone, wc.NextCloser)
-			if !proven {
-				return bogusOutcome(currentName,
-					fmt.Sprintf("wildcard synthesis at %s lacks non-existence proof for %s", wc.Source, wc.NextCloser),
-					CodeWildcardProofMissing), nil
-			}
-			wc.ProofReason = reason
-			return &hopOutcome{Verdict: VerdictSecure, Wildcard: wc, Answer: answer}, nil
+		wc, bogus := v.provenWildcard(currentZone, currentName, qname, qtype)
+		if bogus != nil {
+			return bogus, nil
 		}
-		return &hopOutcome{Verdict: VerdictSecure, Answer: answer}, nil
+		return &hopOutcome{Verdict: VerdictSecure, Wildcard: wc, Answer: answer}, nil
 	}
 
 	// Resolver placed records into currentZone but none matched

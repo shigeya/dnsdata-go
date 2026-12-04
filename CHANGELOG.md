@@ -4,6 +4,28 @@ All notable changes to dnsdata-go are recorded here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `verifier.AliasStep.Wildcard` (JSON `aliases[].wildcard`, omitted when
+  unset): a CNAME or DNAME hop whose record was synthesised from a
+  wildcard carries the same `WildcardInfo` as `Result.Wildcard`, which
+  still describes only the terminal answer (UP-024). Same in dnsdata-js
+  and dnsdata-rs.
+- Shared vectors: `testdata/signed/example.test.zone` gains the wildcard
+  CNAMEs `*.wc` and `*.wcw`, and `cases.json` two cases for them and the
+  optional keys `wildcard` and `aliasWildcards` (the expected wildcard
+  sources of the answer and of each hop).
+
+### Fixed
+
+- A CNAME or DNAME synthesised from a wildcard now needs the proof that
+  the next closer name does not exist, as a wildcard answer always has
+  (RFC 4035 §5.3.4); without it the hop is Bogus with
+  `wildcard-proof-missing` and is not followed. It was followed as
+  Secure (UP-024).
+
 ## [0.15.0] — 2026-12-03
 
 Released together with dnsdata-js 0.15.0 and the first release of

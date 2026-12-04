@@ -104,6 +104,7 @@ UF status legend:
 | [UP-021](#up-021) | OPKEY RDATA (`draft-shigeya-dns-opkey`) on the TLSA codec. (A) the OPKEY RR type (`types.OPKEYType` and the mnemonic): withdrawn, since draft -01 dropped the OPKEY RR; removed from Go in v0.14.0. (B) usable-record predicate, strict constructor, TLSA RRset as OPKEY, SPKI matching: kept | `zone/opkey.go` (B); `types/opkey.go` (A, removed) | (A) withdrawn; (B) Go, js in part | v0.12.0 ((A) removed in v0.14.0) | main ((B) in part: `new_opkey`, `new_opkey_for_spki`, `opkey_check` / `opkey_usable`, `match_opkey_spki`; (A) out of scope) | main ((B) only; (A) removed) |
 | [UP-022](#up-022) | UDP retransmission in the auth client: N attempts per server on one socket with the same ID, per-attempt timeout, stray datagrams skipped, context bounds the whole query | `resolver/auth/udp.go`, `resolver/auth/client.go` | landed-upstream (dnsdata-js `1b388be`) | v0.13.0 | v0.14.0 | main (`5213740`: the auth client was written with retransmission) |
 | [UP-023](#up-023) | `dnsview -transport udp\|dot\|doh`: validate against one DoT or DoH server as well as plain DNS | dnsdata-rs `crates/dnsview/` (Go: `cmd/dnsview/run.go`) | proposed (originated in dnsdata-rs) | — | — | main (`65eafd1`) |
+| [UP-024](#up-024) | `AliasStep.Wildcard`: a CNAME / DNAME hop synthesised from a wildcard carries the same `WildcardInfo` as `Result.Wildcard`, and without the next-closer proof the hop is Bogus (`wildcard-proof-missing`); shared vectors `x.wc` / `x.wcw` in `testdata/signed/` | `verifier/wildcard.go::provenWildcard`, `verifier/alias.go`, `verifier/result.go::AliasStep` | landed in all three | main | main | main |
 
 UP status legend:
 
@@ -2027,6 +2028,38 @@ func WithUDPAttempts(n int) Option       // n < 1 is raised to 1
 **Port notes.** Go: `cmd/dnsview` builds its resolver from `resolver/auth` only; add the flag, normalise `-server` per transport, and build a `resolver/dot` or `resolver/doh` client for the other two (DoH with the URL as its one provider). dnsdata-js: the same in `src/cli/dnsview.ts`, whose `run()` already takes the transport through an injectable factory for its tests.
 
 **Tracking:** landed in dnsdata-rs `65eafd1`. Go and dnsdata-js: proposed, not decided.
+
+---
+
+## UP-024
+
+### Wildcard mark on alias hops (`AliasStep.Wildcard`)
+
+**Source:** `verifier/wildcard.go::provenWildcard`, `verifier/alias.go::{tryCNAME,tryDNAME}`, `verifier/result.go::AliasStep`; dnsdata-js `src/verifier/{wildcard,alias,result}.ts`; dnsdata-rs `crates/dnsdata/src/verifier/{wildcard,alias,result}.rs`.
+
+**Why it matters.** `Result.Wildcard` describes only the terminal answer. When the CNAME at the query name is itself synthesised from a wildcard (`*.example. CNAME target.`, RFC 4592 §3.3.3) and the target's answer is an ordinary RRset, nothing in the `Result` said so, so a consumer could not compare that hop's wildcard with an expected one. And the hop was followed as Secure without the next-closer proof that RFC 4035 §5.3.4 requires of any synthesised RRset, which the terminal answer has always needed: a signed wildcard CNAME could be replayed for a name that has records of its own.
+
+**API.**
+
+```go
+type AliasStep struct {
+    // … Type, From, Target, Zone, Verdict as before
+    Wildcard *WildcardInfo `json:"wildcard,omitempty"`
+}
+```
+
+dnsdata-js: `AliasStep.wildcard?: WildcardInfo`. dnsdata-rs: `AliasStep::wildcard: Option<WildcardInfo>` (serialised only when set). The JSON key is `wildcard`, after `verdict`, in all three.
+
+**Design decisions.**
+
+- *`WildcardInfo`, not a bool.* The hop carries the same `{source, closestEncloser, nextCloser, proofReason}` as `Result.Wildcard`: a consumer that checks the terminal wildcard checks a hop's the same way, and the proof that made the hop Secure is reported with it. A bool would drop the wildcard owner, which is what a comparison needs.
+- *One mechanism.* `provenWildcard` (detection from the RRSIG labels field, then an NSEC or NSEC3 covering the next closer name) is shared by the terminal answer and by each alias record, CNAME and DNAME alike. The terminal behaviour and messages are unchanged.
+- *Missing proof.* A synthesised alias record without the proof makes the hop Bogus with `CodeWildcardProofMissing`, at the zone, with the same reason text as for a terminal answer; the hop is not followed and not listed in `Aliases`. Before, such a CNAME was followed as Secure.
+- *`Result.Wildcard` unchanged.* It still describes the terminal answer only; a chain where both the CNAME and the answer are synthesised sets both.
+
+**Tests.** Shared vectors (`testdata/signed/`): `example.test.` gains `*.wc CNAME www.example.test.` and `*.wcw CNAME y.wild.example.test.`; `cases.json` gains `x.wc.example.test./A` (the hop is synthesised, the answer is not) and `x.wcw.example.test./A` (both are), and two optional keys checked by all three: `wildcard` (the source of `Result.Wildcard`, `""` for none) and `aliasWildcards` (the source of each hop's, in order). `resolver/memory`: the alias leaf's wildcard CNAME carries its mark and the DNAME hop none; the same leaf without NSEC records is Bogus with `wildcard-proof-missing` and no alias; the hierarchy verdicts include the two names (Insecure under NSEC3 opt-out, as the wildcard answer). dnsdata-rs's Go-generated `Result` JSON golden includes both names, and the NSEC-less and NSEC3-less shapes give `wildcard-proof-missing` for them.
+
+**Tracking:** landed in dnsdata-go, dnsdata-js and dnsdata-rs `main` together.
 
 ---
 

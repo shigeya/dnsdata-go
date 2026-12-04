@@ -93,9 +93,12 @@ func TestHierarchy_AliasVerdicts(t *testing.T) {
 	v := newVerifier(t, h, newAuthority(t, h, aliasLeaf(t, h)), now)
 	cases := []struct {
 		name, qname, aliasType, from, target string
+		// wildcard is the alias hop's Wildcard.Source, "" for none.
+		wildcard string
 	}{
-		{"wildcard CNAME for another type", "x.sub.wc.example.test.", "cname", "x.sub.wc.example.test.", "www.example.test."},
-		{"DNAME with the synthesised CNAME", "www.old.example.test.", "dname", "old.example.test.", "www.new.example.test."},
+		{"wildcard CNAME for another type", "x.sub.wc.example.test.", "cname", "x.sub.wc.example.test.", "www.example.test.",
+			"*.wc.example.test."},
+		{"DNAME with the synthesised CNAME", "www.old.example.test.", "dname", "old.example.test.", "www.new.example.test.", ""},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -109,8 +112,65 @@ func TestHierarchy_AliasVerdicts(t *testing.T) {
 			if a := res.Aliases[0]; a.Type != tc.aliasType || a.From != tc.from || a.Target != tc.target {
 				t.Errorf("alias = %+v, want %s %s → %s", a, tc.aliasType, tc.from, tc.target)
 			}
+			checkAliasWildcard(t, res.Aliases[0], tc.wildcard)
+			if res.Wildcard != nil {
+				t.Errorf("Result.Wildcard = %+v, want nil: the terminal answer is not synthesised", res.Wildcard)
+			}
 		})
 	}
+}
+
+// checkAliasWildcard checks an alias hop's wildcard mark: source "" means
+// the hop's record was not synthesised from a wildcard.
+func checkAliasWildcard(t *testing.T, a verifier.AliasStep, source string) {
+	t.Helper()
+	if source == "" {
+		if a.Wildcard != nil {
+			t.Errorf("alias Wildcard = %+v, want nil", a.Wildcard)
+		}
+		return
+	}
+	if a.Wildcard == nil {
+		t.Fatalf("alias Wildcard = nil, want source %s", source)
+	}
+	if a.Wildcard.Source != source || a.Wildcard.ProofReason == "" {
+		t.Errorf("alias Wildcard = %+v, want source %s with a proof", a.Wildcard, source)
+	}
+}
+
+// RFC 4035 §5.3.4 applies to an alias record as to a terminal answer: a
+// CNAME synthesised from a wildcard without the proof that the next
+// closer name does not exist could be a replayed wildcard, so the hop is
+// Bogus.
+func TestHierarchy_WildcardAliasWithoutProof(t *testing.T) {
+	h := buildHierarchy(t)
+	v := newVerifier(t, h, newAuthority(t, h, withoutNSEC(t, aliasLeaf(t, h))), now)
+	res := validate(t, v, "x.sub.wc.example.test.", types.TypeTXT)
+	if res.Verdict != verifier.VerdictBogus || res.ReasonCode != verifier.CodeWildcardProofMissing {
+		t.Fatalf("verdict %v (%q, %q), want Bogus with %s", res.Verdict, res.ReasonCode, res.BogusReason,
+			verifier.CodeWildcardProofMissing)
+	}
+	if len(res.Aliases) != 0 {
+		t.Errorf("Aliases = %+v, want none: the unproven hop is not followed", res.Aliases)
+	}
+}
+
+// withoutNSEC is z without its NSEC records and their signatures.
+func withoutNSEC(t *testing.T, z *zone.Zone) *zone.Zone {
+	t.Helper()
+	text, err := z.PrintCanonical(0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var kept []string
+	for _, line := range strings.Split(text, "\n") {
+		f := strings.Fields(line)
+		if len(f) >= 5 && (f[3] == "NSEC" || (f[3] == "RRSIG" && f[4] == "NSEC")) {
+			continue
+		}
+		kept = append(kept, line)
+	}
+	return readZone(t, strings.Join(kept, "\n")+"\n")
 }
 
 // UF-011: each evidence list holds a record once, though the walk sees
