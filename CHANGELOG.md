@@ -4,7 +4,12 @@ All notable changes to dnsdata-go are recorded here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.19.0] — 2026-12-07
+
+Released together with dnsdata-js and dnsdata-rs 0.19.0. The verifier
+can find the zone cuts from the RRSIG signer names and ask for the DS at
+the cuts only (UP-026). It is opt-in; the default walk and every
+existing field are unchanged, hence a minor release.
 
 ### Added
 
