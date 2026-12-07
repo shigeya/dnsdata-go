@@ -4,7 +4,13 @@ All notable changes to dnsdata-go are recorded here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.18.0] — 2026-12-07
+
+Released together with dnsdata-js and dnsdata-rs 0.18.0. The reason
+code of an insecure delegation says how it was found (UF-019). Two
+cases that were `no-ds` now have codes of their own, a change a caller
+can see in `ReasonCode`, hence a minor release; the sentinel is the
+same.
 
 ### Changed
 

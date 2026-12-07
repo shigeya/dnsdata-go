@@ -315,6 +315,7 @@ release; [`CHANGELOG.md`](CHANGELOG.md) has the detail and
 | v0.15.0 | Released with dnsdata-js 0.15.0 and the first release of dnsdata-rs. RRSIG evidence keyed by the covered type; each evidence value listed once; a DS RRset with no usable DS is Insecure (`no-ds`); a value its handler rejects does not encode; `NewRRSig` Labels per RFC 4034 §3.1.3; the caller's deadline on DoH / DoT is `ErrChainTimeout`; names presented and read with the RFC 1035 §5.1 escapes | UF-011 – UF-017 |
 | v0.16.0 | Released with dnsdata-js and dnsdata-rs 0.16.0. `AliasStep.Wildcard` on a CNAME / DNAME hop synthesised from a wildcard; such a hop needs the next-closer-name proof (`wildcard-proof-missing`); two wildcard CNAME cases in the shared signed vectors | UP-024 |
 | v0.17.0 | Released with dnsdata-js and dnsdata-rs 0.17.0. `Result.NegativeSOA` (the verified SOA of a secure negative answer and its RFC 2308 negative-caching TTL) and `AliasStep.TTL`; `resolver/memory` puts the apex SOA in negative answers; `negativeSoa` / `aliasTtls` in the shared signed vectors | UP-025 |
+| v0.18.0 | Released with dnsdata-js and dnsdata-rs 0.18.0. The reason codes `opt-out` (an Opt-Out NSEC3 covers the delegation) and `ds-unsupported` (no DS is usable), both under `ErrNoDS`, apart from `no-ds` (a DS proven absent); `reasonCode` on the insecure case of the shared signed vectors | UF-019 |
 
 The DoH client (UP-007) shipped in v0.1.0 and its dnsdata-js port
 landed with the dnsdata-js refactor.
