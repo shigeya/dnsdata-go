@@ -4,6 +4,26 @@ All notable changes to dnsdata-go are recorded here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- Opt-in zone-cut discovery from RRSIG signer names (UP-026):
+  `verifier.WithCutDiscovery(verifier.CutBySigner)`. The verifier asks
+  for the answer first, takes the zone that signed it from the RRSIG
+  signer name, and climbs through the signers of the DS RRsets to the
+  root, so it asks for the DS at the zone cuts only, not at every label.
+  The chain is then verified from the root down as before; the verdict
+  and `Result.Chain` are the same, and `Result.Evidence` lacks the
+  denial records of the DS queries at names that are not cuts. When the
+  answer or a DS on the way gives no usable signer (an unsigned answer,
+  among others) the label walk is used and a `cut-fallback` step
+  (`StepCutFallback`, Detail one of the `CutFallback*` constants) is
+  emitted. A negative answer takes its signer from the RRSIG over the
+  SOA only. The default, `CutByLabel`, is unchanged. Same in dnsdata-js
+  and dnsdata-rs.
+- `dnsview -cut-discovery label|signer` (default `label`).
+
 ## [0.18.0] — 2026-12-07
 
 Released together with dnsdata-js and dnsdata-rs 0.18.0. The reason

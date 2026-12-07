@@ -46,6 +46,10 @@ func (v *Verifier) Validate(ctx context.Context, qname string, qtype uint16) (*R
 		Verdict:  VerdictIndeterminate,
 		Evidence: Evidence{DNSKEYs: map[string][]string{}, DSes: map[string][]string{}, RRSIGs: map[string][]string{}},
 	}
+	if v.cutDiscovery == CutBySigner {
+		result.memo = lookupMemo{}
+		defer func() { result.memo = nil }()
+	}
 
 	currentQname := normalizeQName(qname)
 	seen := map[string]bool{}
@@ -174,10 +178,15 @@ func (v *Verifier) validateOneHop(ctx context.Context, qname string, qtype uint1
 	}
 
 	// Step 2: descend through each label boundary that's actually a
-	// zone cut.
+	// zone cut (with CutBySigner, through the cuts found from the
+	// signers; see zoneNames).
+	names, bySigner, err := v.zoneNames(ctx, qname, qtype, result)
+	if err != nil {
+		return nil, err
+	}
 	currentZone := rootZone
 	currentName := "."
-	for _, childName := range descendantZones(qname) {
+	for _, childName := range names {
 		if err := ctx.Err(); err != nil {
 			return nil, joinChainErr(err)
 		}
@@ -221,18 +230,25 @@ func (v *Verifier) validateOneHop(ctx context.Context, qname string, qtype uint1
 	if err := ctx.Err(); err != nil {
 		return nil, joinChainErr(err)
 	}
-	return v.resolveLeaf(ctx, currentZone, currentName, qname, qtype, result)
+	return v.resolveLeaf(ctx, currentZone, currentName, qname, qtype, bySigner, result)
 }
 
 // resolveLeaf handles the final step of a hop: load qname/qtype into
 // currentZone and either return a terminal verdict or surface an
 // alias hop. CNAME at qname and DNAME at any ancestor of qname are
 // followed; missing rrsets fall through to NSEC / NSEC3 negative
-// proofs.
-func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, currentName, qname string, qtype uint16, result *Result) (*hopOutcome, error) {
+// proofs. bySigner (cuts found with CutBySigner) first runs the no-DS
+// test the label walk would have made below currentName
+// ([Verifier.insecureBelow]).
+func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, currentName, qname string, qtype uint16, bySigner bool, result *Result) (*hopOutcome, error) {
 	added, err := v.loadRecords(ctx, currentZone, qname, qtype, result)
 	if err != nil {
 		return nil, err
+	}
+	if bySigner {
+		if hop := v.insecureBelow(currentZone, currentName, qname, result); hop != nil {
+			return hop, nil
+		}
 	}
 	if added > 0 {
 		check, err := v.checkRRSet(currentZone, qname, qtype, dnssec.KeyModeNone, result)
@@ -540,19 +556,36 @@ func (v *Verifier) validateRoot(ctx context.Context, result *Result) (*dnssec.Zo
 // same [applyRecords] path so result.Evidence is populated identically
 // in either case. Resolver errors are NEVER cached.
 func (v *Verifier) loadRecords(ctx context.Context, z *dnssec.Zone, name string, qtype uint16, result *Result) (int, error) {
+	records, err := v.fetchRecords(ctx, name, qtype, result)
+	if err != nil {
+		return 0, err
+	}
+	return v.applyRecords(records, z, name, qtype, result), nil
+}
+
+// fetchRecords returns the records of one lookup without placing them in
+// a zone: from the call's memo ([CutBySigner] only, no event), else the
+// [Cache], else the resolver. A fetched answer goes to the cache and the
+// memo.
+func (v *Verifier) fetchRecords(ctx context.Context, name string, qtype uint16, result *Result) ([]*zone.ResourceRecord, error) {
+	key := lookupKey{name: normalizeQName(name), qtype: qtype}
+	if records, ok := result.memo[key]; ok {
+		return records, nil
+	}
 	if v.cache != nil {
 		if cached, ok := v.cache.Get(name, qtype); ok {
 			v.emitLookup(StepCacheHit, name, qtype)
-			return v.applyRecords(cached, z, name, qtype, result), nil
+			result.remember(key, cached)
+			return cached, nil
 		}
 	}
 	v.emitLookup(StepQuery, name, qtype)
 	resp, err := v.resolver.Query(ctx, name, qtype)
 	if err != nil {
 		if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {
-			return 0, joinChainErr(err)
+			return nil, joinChainErr(err)
 		}
-		return 0, errors.Join(ErrResolver, err)
+		return nil, errors.Join(ErrResolver, err)
 	}
 	// Non-zero RCODE is surfaced as data by the resolver layer but is a
 	// hard error for chain validation (RFC 4035 §5): we cannot prove
@@ -560,12 +593,13 @@ func (v *Verifier) loadRecords(ctx context.Context, z *dnssec.Zone, name string,
 	// (records empty, RCODE 0) are handled downstream as "no records
 	// present" and need their own NSEC/NSEC3 proofs.
 	if resp.RCode != 0 && resp.RCode != 3 {
-		return 0, errors.Join(ErrResolver, fmt.Errorf("RCODE=%d", resp.RCode))
+		return nil, errors.Join(ErrResolver, fmt.Errorf("RCODE=%d", resp.RCode))
 	}
 	if v.cache != nil {
 		v.cache.Put(name, qtype, resp.Records)
 	}
-	return v.applyRecords(resp.Records, z, name, qtype, result), nil
+	result.remember(key, resp.Records)
+	return resp.Records, nil
 }
 
 // applyRecords appends each record to z, updates result.Evidence for

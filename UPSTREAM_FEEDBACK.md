@@ -107,6 +107,7 @@ UF status legend:
 | [UP-023](#up-023) | `dnsview -transport udp\|dot\|doh`: validate against one DoT or DoH server as well as plain DNS | dnsdata-rs `crates/dnsview/` (Go: `cmd/dnsview/run.go`) | proposed (originated in dnsdata-rs) | — | — | main (`65eafd1`) |
 | [UP-024](#up-024) | `AliasStep.Wildcard`: a CNAME / DNAME hop synthesised from a wildcard carries the same `WildcardInfo` as `Result.Wildcard`, and without the next-closer proof the hop is Bogus (`wildcard-proof-missing`); shared vectors `x.wc` / `x.wcw` in `testdata/signed/` | `verifier/wildcard.go::provenWildcard`, `verifier/alias.go`, `verifier/result.go::AliasStep` | landed in all three | main | main | main |
 | [UP-025](#up-025) | `Result.NegativeSOA` (the signature-verified SOA of a secure negative answer and its RFC 2308 negative-caching TTL) and `AliasStep.TTL`; `resolver/memory` puts the apex SOA in negative answers; shared vectors `negativeSoa` / `aliasTtls` | `verifier/negative_soa.go`, `verifier/alias.go`, `verifier/result.go`, `resolver/memory/answer.go` | landed in all three | main | main | main |
+| [UP-026](#up-026) | Opt-in zone-cut discovery from RRSIG signer names (`WithCutDiscovery(CutBySigner)`; default `CutByLabel`, unchanged): DS asked for at the zone cuts only, not at every label; falls back to the label walk with a `cut-fallback` event; `dnsview -cut-discovery label\|signer` | `verifier/cut.go`, `verifier/chain.go`, `cmd/dnsview/run.go` | landed in all three | main | main | main |
 
 UP status legend:
 
@@ -2131,6 +2132,59 @@ dnsdata-js: `Result.negativeSoa?: NegativeSOA`, `AliasStep.ttl: number`. dnsdata
 - *`resolver/memory`.* Its NODATA and NXDOMAIN answers now carry the apex SOA and its RRSIGs, as the authority section of a signed negative answer does (RFC 4035 §3.1.3); before, they carried only the proof.
 
 **Tests.** Unit tests in all three: MINIMUM below the SOA TTL and the reverse, a CNAME before the NODATA (the terminal zone's SOA and the hop's TTL), no SOA and an SOA whose RRSIG does not verify (nil, verdict unchanged), a positive answer carrying a signed SOA (nil), per-hop CNAME TTLs and a DNAME's TTL. Shared vectors (`testdata/signed/cases.json`, zone files unchanged): the optional keys `negativeSoa` and `aliasTtls`, checked by all three, on the negative and alias cases, and a new case for the empty non-terminal `wild.example.test./A` (NODATA); Go checks that `cases.json` is what `-update` writes. dnsdata-rs's Go-generated `Result` JSON golden includes both fields.
+
+**Tracking:** landed in dnsdata-go, dnsdata-js and dnsdata-rs `main` together.
+
+---
+
+## UP-026
+
+### Zone cuts from RRSIG signer names (`CutBySigner`, opt-in)
+
+**Source:** `verifier/cut.go`, `verifier/chain.go::{Validate,validateOneHop,resolveLeaf,fetchRecords,applyRecords}`, `verifier/result.go` (the call's lookup memo), `verifier/events.go::StepCutFallback`, `cmd/dnsview/run.go`; dnsdata-js `src/verifier/{cut,chain,events,verifier}.ts`, `src/cli/dnsview.ts`; dnsdata-rs `crates/dnsdata/src/verifier/{cut,chain,events,verifier}.rs`, `crates/dnsview/`.
+
+**Why it matters.** The verifier finds the zone cuts by asking for the DS of every name from the top label down to the query name (`www.example.com.` → `com.`, `example.com.`, `www.example.com.`). At a name that is not a cut the answer is a NODATA, which a recursive resolver keeps only for the negative-caching TTL (RFC 2308 §5). When the authoritative servers are unreachable for longer than that, the walk fails at a name that is not a cut (`ErrResolver`, Indeterminate) even though every DNSKEY, DS and the answer itself are still cached. A validator needs the DNSKEY of each zone and the DS of each delegation only (RFC 4035 §5); the label walk asks for more because it was the simple way to find the cuts, not for safety.
+
+**API.**
+
+```go
+type CutDiscovery int
+
+const (
+    CutByLabel  CutDiscovery = iota // default: as before
+    CutBySigner
+)
+
+func WithCutDiscovery(m CutDiscovery) Option
+
+const StepCutFallback = "cut-fallback" // StepEvent.Kind
+
+const (
+    CutFallbackUnsigned          = "unsigned"
+    CutFallbackSignerMismatch    = "signer-mismatch"
+    CutFallbackSignerNotAncestor = "signer-not-ancestor"
+    CutFallbackDSChain           = "ds-chain"
+    CutFallbackDepth             = "depth"
+)
+```
+
+dnsdata-js: `VerifierOptions.cutDiscovery?: 'label' | 'signer'` (default `'label'`), step kind `'cut-fallback'`. dnsdata-rs: builder `.cut_discovery(CutDiscovery::Signer)`, `CutDiscovery` `#[non_exhaustive]` with `Label` (default) and `Signer`, `StepKind::CutFallback`. `dnsview -cut-discovery label|signer` in all three.
+
+**How it works.** With `CutBySigner` the verifier first asks for the answer to (qname, qtype) and takes the zone that signed it from the signer name of its RRSIGs. It then climbs: the signer of the DS RRset of that zone is the parent zone, and so on up to the root. The DS is asked for at the zone cuts only. The names found are only where to look: nothing is trusted until the chain is verified from the root down, as with `CutByLabel`, through those names. A Secure verdict needs the same DS / DNSKEY / RRSIG checks as before; a delegation cannot be skipped, since the answer must verify under the keys of the zone named by its signer, and those keys must be reached through verified DS records.
+
+**Design decisions.**
+
+- *An enum, not a bool.* When the default changes to `CutBySigner` (in a later release, once consumers have tried it) callers can still name the label walk.
+- *Which RRSIG gives the signer.* Over the qtype RRset at qname; else over a CNAME at qname; else over a DNAME at a proper ancestor of qname (the synthesised CNAME has none); else, for a negative answer, over the SOA whose owner is its signer. RRSIGs over other owners' records (such as the target RRset a recursive resolver adds after an alias) are not looked at.
+- *Negative answers use it too, through the SOA only.* A NODATA / NXDOMAIN takes its signer from the RRSIG over the SOA, not from those over the NSEC / NSEC3 records. A referral (an authoritative parent answering for a name under an insecure delegation) carries the parent's NSEC and its RRSIG and no SOA: taking the NSEC's signer would end the climb at the parent, above the cut, and the name below the cut could be denied with the parent's NSEC. With no SOA the answer counts as unsigned and the walk falls back.
+- *Fallback.* The label walk is used, and one `cut-fallback` event (Zone = qname, Detail = the reason) is emitted, when the answer carries no usable RRSIG (`unsigned`: it may lie below an insecure delegation, which only the label walk can locate and prove), its RRSIGs name more than one signer (`signer-mismatch`), the signer is neither qname nor one of its ancestors (`signer-not-ancestor`), a DS RRset on the climb is missing, unsigned, signed by more than one zone or by a zone that is not a proper ancestor of its owner (`ds-chain`), or the climb takes more steps than qname has labels (`depth`). After a fallback the `Result` is the label walk's. A resolver error or an RCODE other than NOERROR / NXDOMAIN on the answer is returned as before, not a fallback.
+- *A memo for the call.* The lookups made while climbing are kept for the rest of the `Validate` call and not asked for again when the chain is verified (or after a fallback). A memo hit emits no `query` event. The memo is not a `Cache`: it lives for one call, and a `WithCache` cache is filled and read as before.
+- *Opt-Out below the signer's zone.* The label walk asks for the DS at the names between the signer's zone and qname and may find there an NSEC3 Opt-Out span covering one of them, which makes the verdict Insecure (`opt-out`, RFC 5155 §9.2). `CutBySigner` does not ask for those DS, so right after reading the answer it applies the same no-DS test to each of those names, from the top down, against the denial records the answer carried. No query is added. An Opt-Out span covering such a name gives the same Insecure verdict as the label walk.
+- *Alias hops.* Each CNAME / DNAME hop finds its own cuts; the memo is shared across the hops of the call.
+- *The verdict and `Chain` are the same, `Evidence` mostly a subset.* When the signer walk completes, the verdict, the reason fields and `Result.Chain` equal the label walk's. `Result.Evidence` lacks the denial records (NSEC / NSEC3 and their RRSIGs) of the DS queries at names that are not cuts. One exception: when the Opt-Out test above makes a hop Insecure, the Evidence holds the answer and its RRSIGs, which the label walk stops before asking for, so it is then not a subset.
+- *Events.* No other step kind changes. `zone` events still come once per zone from the root down; the order of the `query` events changes (the answer first, then the DS from the bottom up) and there are fewer of them.
+
+**Tests.** In all three, over the signed hierarchy in `resolver/memory` with NSEC, NSEC3, NSEC3 with salt and NSEC3 Opt-Out: for every shared verdict case, both walks give the same `Result` apart from `Evidence`, the signer walk's `Evidence` is a subset of the label walk's apart from the qname's records, each lookup is made once and the signer walk makes at most one lookup more; for `www.example.test./A` the DS is asked for at `example.test.` and `test.` only, from the bottom up; signed answers do not fall back; a resolver rewriting RRSIGs drives `signer-not-ancestor`, `signer-mismatch` and `ds-chain` (two ways); `www.insecure.test.` falls back as `unsigned`. `dnsview` tests the flag. dnsdata-rs's Go-generated golden includes `CutBySigner` Results. No shared vector changes.
 
 **Tracking:** landed in dnsdata-go, dnsdata-js and dnsdata-rs `main` together.
 

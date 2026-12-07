@@ -5,7 +5,7 @@
 //
 // Usage:
 //
-//	dnsview -server ADDR [-type A,AAAA] [-anchors FILE] [-cd] [-opkey] [-timeout 10s] NAME...
+//	dnsview -server ADDR [-type A,AAAA] [-anchors FILE] [-cd] [-opkey] [-cut-discovery label|signer] [-timeout 10s] NAME...
 //
 // Each NAME is queried for each -type, in order, and produces one line:
 //
@@ -16,6 +16,9 @@
 // MUST 10), or null when no Result was produced. Queries go to the
 // server over UDP, retried over TCP when the answer is truncated.
 // Without -anchors the built-in IANA root anchors are used.
+// -cut-discovery selects how the verifier finds the zone cuts:
+// label (the default, [verifier.CutByLabel]) or signer
+// ([verifier.CutBySigner]).
 //
 // With -opkey, -type defaults to TLSA, and a line whose validated answer
 // is a TLSA RRset also carries the records read as OPKEY RDATA

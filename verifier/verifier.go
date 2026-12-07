@@ -23,6 +23,7 @@ type Verifier struct {
 	// zoneHandlers is set by [WithZoneHandlers].
 	zoneHandlers bool
 	onStep       func(StepEvent)
+	cutDiscovery CutDiscovery
 }
 
 // Option configures a [Verifier] at construction time.

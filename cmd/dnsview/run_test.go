@@ -15,6 +15,7 @@ import (
 	"github.com/shigeya/dnsdata-go/dnssec"
 	"github.com/shigeya/dnsdata-go/resolver"
 	"github.com/shigeya/dnsdata-go/resolver/memory"
+	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/verifier"
 	"github.com/shigeya/dnsdata-go/zone"
 )
@@ -351,6 +352,51 @@ func TestRun_ConfigReachesTheResolver(t *testing.T) {
 	if len(got.queries) != 1 || got.queries[0].Type != "A" {
 		t.Errorf("queries %+v, want one A", got.queries)
 	}
+	if got.cuts != verifier.CutByLabel {
+		t.Errorf("cuts %v, want CutByLabel by default", got.cuts)
+	}
+}
+
+func TestParseArgs_CutDiscovery(t *testing.T) {
+	for value, want := range map[string]verifier.CutDiscovery{"label": verifier.CutByLabel, "signer": verifier.CutBySigner} {
+		var stderr bytes.Buffer
+		cfg, err := parseArgs([]string{"-server", "192.0.2.53", "-cut-discovery", value, "x.test."}, &stderr)
+		if err != nil || cfg.cuts != want {
+			t.Errorf("-cut-discovery %s: cuts %v err %v, want %v", value, cfg.cuts, err, want)
+		}
+	}
+}
+
+// With -cut-discovery signer the DS is asked for at the zone cuts only:
+// not at www.example.test., which the label walk asks for. The verdict is
+// the same.
+func TestRun_CutDiscoverySigner(t *testing.T) {
+	a := loadAuthority(t)
+	for _, c := range []struct {
+		mode      string
+		wantWWWDS bool
+	}{{"label", true}, {"signer", false}} {
+		t.Run(c.mode, func(t *testing.T) {
+			askedWWWDS := false
+			counting := verifier.ResolverFunc(func(ctx context.Context, name string, qtype uint16) (resolver.Response, error) {
+				if qtype == types.TypeDS && name == "www.example.test." {
+					askedWWWDS = true
+				}
+				return a.Query(ctx, name, qtype)
+			})
+			code, out, stderr := runWith(t, counting, vectorClock, "-server", "192.0.2.53", "-anchors", anchorsFile,
+				"-cut-discovery", c.mode, "www.example.test.")
+			if code != exitOK {
+				t.Fatalf("exit %d, stderr %s", code, stderr)
+			}
+			if v := decodeResult(t, decodeLines(t, out)[0].Result).Verdict; v != verifier.VerdictSecure {
+				t.Errorf("verdict %s, want secure", v)
+			}
+			if askedWWWDS != c.wantWWWDS {
+				t.Errorf("asked DS at www.example.test.: %v, want %v", askedWWWDS, c.wantWWWDS)
+			}
+		})
+	}
 }
 
 func TestRun_UsageErrors(t *testing.T) {
@@ -362,6 +408,7 @@ func TestRun_UsageErrors(t *testing.T) {
 		"missing anchors": {"-server", "192.0.2.53", "-anchors", filepath.Join(t.TempDir(), "none.json"), "x.test."},
 		"bad anchors":     {"-server", "192.0.2.53", "-anchors", filepath.Join(signedDir, "root.zone"), "x.test."},
 		"unknown flag":    {"-bogus"},
+		"bad cuts":        {"-server", "192.0.2.53", "-cut-discovery", "zone", "x.test."},
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {

@@ -17,7 +17,9 @@ type StepEvent struct {
 	Detail string
 }
 
-// StepEvent kinds, in the order a walk produces them.
+// StepEvent kinds, in the order a walk produces them. With [CutBySigner]
+// the queries come in another order (the answer first, then the DS of each
+// cut from the bottom up) and fewer; the other kinds keep their order.
 const (
 	// StepQuery: a query is sent to the resolver. Zone is the queried
 	// name, Detail its type mnemonic.
@@ -52,6 +54,12 @@ const (
 	// error. Zone is the final query name (after aliases), Detail the
 	// verdict ([Verdict.String]).
 	StepAnswer = "answer"
+	// StepCutFallback: with [CutBySigner], the cuts could not be found
+	// from the signers, so the walk asks for the DS of every name as with
+	// [CutByLabel]. Zone is the query name of the hop, Detail one of the
+	// CutFallback constants ([CutFallbackUnsigned], …). It comes after the
+	// queries made while trying.
+	StepCutFallback = "cut-fallback"
 )
 
 // WithStepHandler streams the steps of every Validate call to h. h runs

@@ -38,8 +38,15 @@ type config struct {
 	anchors *dnssec.RootAnchors
 	cd      bool
 	opkey   bool // read TLSA / OPKEY answers as OPKEY RDATA
+	cuts    verifier.CutDiscovery
 	timeout time.Duration
 	queries []query
+}
+
+// cutDiscoveryNames maps the -cut-discovery values to the verifier's modes.
+var cutDiscoveryNames = map[string]verifier.CutDiscovery{
+	"label":  verifier.CutByLabel,
+	"signer": verifier.CutBySigner,
 }
 
 type query struct {
@@ -85,6 +92,7 @@ func run(args []string, e env) int {
 		verifier.WithResolver(e.newResolver(cfg)),
 		verifier.WithTrustAnchors(cfg.anchors),
 		verifier.WithClock(e.now),
+		verifier.WithCutDiscovery(cfg.cuts),
 	)
 	if err != nil {
 		fmt.Fprintln(e.stderr, "dnsview:", err)
@@ -125,7 +133,7 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 	fs := flag.NewFlagSet("dnsview", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	fs.Usage = func() {
-		fmt.Fprintln(stderr, "usage: dnsview -server ADDR [-type A,AAAA] [-anchors FILE] [-cd] [-opkey] [-timeout 10s] NAME...")
+		fmt.Fprintln(stderr, "usage: dnsview -server ADDR [-type A,AAAA] [-anchors FILE] [-cd] [-opkey] [-cut-discovery label|signer] [-timeout 10s] NAME...")
 		fs.PrintDefaults()
 	}
 	server := fs.String("server", "", "server to query, ip or ip:port (required)")
@@ -133,6 +141,7 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 	typeList := fs.String("type", "A", "comma-separated RR types; mnemonics or TYPE<n>, any case")
 	cd := fs.Bool("cd", false, "set the CD (checking disabled) bit on queries")
 	opkey := fs.Bool("opkey", false, "read TLSA answers as OPKEY RDATA (draft-shigeya-dns-opkey); -type defaults to TLSA")
+	cutDiscovery := fs.String("cut-discovery", "label", "how to find zone cuts: label (ask for DS at every name) or signer (follow RRSIG signer names)")
 	timeout := fs.Duration("timeout", defaultTimeout, "time limit for each query's validation")
 	if err := fs.Parse(args); err != nil {
 		return config{}, err
@@ -154,6 +163,10 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 	if *timeout <= 0 {
 		return fail(fmt.Errorf("-timeout must be positive, got %s", *timeout))
 	}
+	cuts, ok := cutDiscoveryNames[*cutDiscovery]
+	if !ok {
+		return fail(fmt.Errorf("-cut-discovery must be label or signer, got %q", *cutDiscovery))
+	}
 	qtypes, err := parseTypes(*typeList)
 	if err != nil {
 		return fail(err)
@@ -167,6 +180,7 @@ func parseArgs(args []string, stderr io.Writer) (config, error) {
 		anchors: anchors,
 		cd:      *cd,
 		opkey:   *opkey,
+		cuts:    cuts,
 		timeout: *timeout,
 		queries: crossQueries(fs.Args(), qtypes),
 	}, nil

@@ -1,6 +1,10 @@
 package verifier
 
-import "time"
+import (
+	"time"
+
+	"github.com/shigeya/dnsdata-go/zone"
+)
 
 // Result is the outcome of [Verifier.Validate]. It is intentionally
 // JSON-friendly (DESIGN.md MUST 10): every field uses primitive types
@@ -86,6 +90,17 @@ type Result struct {
 	// name again, so that what they act on is exactly what was
 	// validated.
 	Answer *Answer `json:"answer,omitempty"`
+
+	// memo holds the lookups of the Validate call that builds this
+	// Result, with CutBySigner only; nil once Validate returns.
+	memo lookupMemo
+}
+
+// remember adds the records of a lookup to the memo, when there is one.
+func (r *Result) remember(key lookupKey, records []*zone.ResourceRecord) {
+	if r.memo != nil {
+		r.memo[key] = records
+	}
 }
 
 // Answer is a validated RRset with the signatures that verified it.
