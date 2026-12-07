@@ -105,6 +105,7 @@ UF status legend:
 | [UP-022](#up-022) | UDP retransmission in the auth client: N attempts per server on one socket with the same ID, per-attempt timeout, stray datagrams skipped, context bounds the whole query | `resolver/auth/udp.go`, `resolver/auth/client.go` | landed-upstream (dnsdata-js `1b388be`) | v0.13.0 | v0.14.0 | main (`5213740`: the auth client was written with retransmission) |
 | [UP-023](#up-023) | `dnsview -transport udp\|dot\|doh`: validate against one DoT or DoH server as well as plain DNS | dnsdata-rs `crates/dnsview/` (Go: `cmd/dnsview/run.go`) | proposed (originated in dnsdata-rs) | — | — | main (`65eafd1`) |
 | [UP-024](#up-024) | `AliasStep.Wildcard`: a CNAME / DNAME hop synthesised from a wildcard carries the same `WildcardInfo` as `Result.Wildcard`, and without the next-closer proof the hop is Bogus (`wildcard-proof-missing`); shared vectors `x.wc` / `x.wcw` in `testdata/signed/` | `verifier/wildcard.go::provenWildcard`, `verifier/alias.go`, `verifier/result.go::AliasStep` | landed in all three | main | main | main |
+| [UP-025](#up-025) | `Result.NegativeSOA` (the signature-verified SOA of a secure negative answer and its RFC 2308 negative-caching TTL) and `AliasStep.TTL`; `resolver/memory` puts the apex SOA in negative answers; shared vectors `negativeSoa` / `aliasTtls` | `verifier/negative_soa.go`, `verifier/alias.go`, `verifier/result.go`, `resolver/memory/answer.go` | landed in all three | main | main | main |
 
 UP status legend:
 
@@ -2058,6 +2059,55 @@ dnsdata-js: `AliasStep.wildcard?: WildcardInfo`. dnsdata-rs: `AliasStep::wildcar
 - *`Result.Wildcard` unchanged.* It still describes the terminal answer only; a chain where both the CNAME and the answer are synthesised sets both.
 
 **Tests.** Shared vectors (`testdata/signed/`): `example.test.` gains `*.wc CNAME www.example.test.` and `*.wcw CNAME y.wild.example.test.`; `cases.json` gains `x.wc.example.test./A` (the hop is synthesised, the answer is not) and `x.wcw.example.test./A` (both are), and two optional keys checked by all three: `wildcard` (the source of `Result.Wildcard`, `""` for none) and `aliasWildcards` (the source of each hop's, in order). `resolver/memory`: the alias leaf's wildcard CNAME carries its mark and the DNAME hop none; the same leaf without NSEC records is Bogus with `wildcard-proof-missing` and no alias; the hierarchy verdicts include the two names (Insecure under NSEC3 opt-out, as the wildcard answer). dnsdata-rs's Go-generated `Result` JSON golden includes both names, and the NSEC-less and NSEC3-less shapes give `wildcard-proof-missing` for them.
+
+**Tracking:** landed in dnsdata-go, dnsdata-js and dnsdata-rs `main` together.
+
+---
+
+## UP-025
+
+### Negative-caching TTL and alias TTLs in the `Result`
+
+**Source:** `verifier/negative_soa.go`, `verifier/chain.go::resolveLeaf`, `verifier/alias.go::{tryCNAME,tryDNAME}`, `verifier/result.go::{Result,NegativeSOA,AliasStep}`, `resolver/memory/answer.go`; dnsdata-js `src/verifier/{negative_soa,chain,alias,result}.ts`, `src/resolver/memory/answer.ts`; dnsdata-rs `crates/dnsdata/src/verifier/{negative_soa,chain,alias,result}.rs`, `crates/dnsdata/src/resolver/memory/answer.rs`.
+
+**Why it matters.** A caller that shows or caches what was validated needs to know for how long it holds. For a positive answer the TTL is in `Answer.Records`. For a secure negative answer (NODATA, NXDOMAIN) it is set by the SOA in the authority section (RFC 2308 §5: the smaller of the SOA's TTL and its MINIMUM field), and the `Result` had nothing of it. For an answer reached through CNAME / DNAME hops, each alias record has its own TTL, also missing.
+
+**API.**
+
+```go
+type Result struct {
+    // … NegativeReason as before
+    NegativeSOA *NegativeSOA `json:"negativeSoa,omitempty"`
+    // … BogusAt and the rest as before
+}
+
+type NegativeSOA struct {
+    Zone        string `json:"zone"`
+    TTL         uint32 `json:"ttl"`
+    Minimum     uint32 `json:"minimum"`
+    NegativeTTL uint32 `json:"negativeTtl"`
+}
+
+type AliasStep struct {
+    // … Type, From, Target, Zone as before
+    TTL uint32 `json:"ttl"`
+    // … Verdict, Wildcard as before
+}
+```
+
+dnsdata-js: `Result.negativeSoa?: NegativeSOA`, `AliasStep.ttl: number`. dnsdata-rs: `ValidationResult::negative_soa: Option<NegativeSoa>` (serialised only when set), `AliasStep::ttl: u32`. The JSON keys are the same in all three: `negativeSoa` after `negativeReason`, `ttl` after `zone`.
+
+**Design decisions.**
+
+- *Both the raw values and the derived one.* `TTL` and `Minimum` are what the SOA said; `NegativeTTL` is `min(TTL, Minimum)`, so callers need not repeat RFC 2308 §5 and the three implementations agree on it.
+- *Only a verified SOA.* The SOA must be at the apex of the zone that gave the negative answer (after alias hops, the terminal zone) and one of its RRSIGs must verify under that zone's keys, as the NSEC / NSEC3 of the proof must. Otherwise `NegativeSOA` is nil.
+- *The verdict does not depend on it.* The denial proof (RFC 4035 §5.4) does not include the SOA, so an answer without one, or with one that does not verify, keeps its `SecureNoData` / `SecureNXDomain` verdict. The SOA's RRSIG checks are not added to `ZoneStep.Signatures`, which lists the descent and the positive RRsets.
+- *Set only on a secure negative verdict.* A negative hop behind an Insecure or Bogus alias hop combines to that verdict, and the SOA is dropped, as `Answer` is outside `Secure`.
+- *TTLs as received.* Like `AnswerRecord.TTL`, neither TTL is capped at the RRSIG's original TTL. Should an RRset hold records with different TTLs, the smallest is reported.
+- *DNAME.* A DNAME hop's `TTL` is the DNAME's, not that of the CNAME synthesised from it (they are normally equal).
+- *`resolver/memory`.* Its NODATA and NXDOMAIN answers now carry the apex SOA and its RRSIGs, as the authority section of a signed negative answer does (RFC 4035 §3.1.3); before, they carried only the proof.
+
+**Tests.** Unit tests in all three: MINIMUM below the SOA TTL and the reverse, a CNAME before the NODATA (the terminal zone's SOA and the hop's TTL), no SOA and an SOA whose RRSIG does not verify (nil, verdict unchanged), a positive answer carrying a signed SOA (nil), per-hop CNAME TTLs and a DNAME's TTL. Shared vectors (`testdata/signed/cases.json`, zone files unchanged): the optional keys `negativeSoa` and `aliasTtls`, checked by all three, on the negative and alias cases, and a new case for the empty non-terminal `wild.example.test./A` (NODATA); Go checks that `cases.json` is what `-update` writes. dnsdata-rs's Go-generated `Result` JSON golden includes both fields.
 
 **Tracking:** landed in dnsdata-go, dnsdata-js and dnsdata-rs `main` together.
 

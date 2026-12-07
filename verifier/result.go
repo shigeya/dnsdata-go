@@ -30,6 +30,15 @@ type Result struct {
 	// other verdicts.
 	NegativeReason string `json:"negativeReason,omitempty"`
 
+	// NegativeSOA is the SOA of the zone that produced a
+	// [VerdictSecureNoData] or [VerdictSecureNXDomain] answer — after
+	// CNAME / DNAME hops, the terminal zone — with the negative-caching
+	// TTL it implies (RFC 2308 §5). Set only when the answer carried the
+	// SOA and one of its RRSIGs verified under the zone's keys; nil
+	// otherwise, which does not change the verdict (the SOA is not part
+	// of the denial proof). Always nil for other verdicts.
+	NegativeSOA *NegativeSOA `json:"negativeSoa,omitempty"`
+
 	// BogusAt names the zone where validation failed. Empty for
 	// non-Bogus verdicts.
 	BogusAt string `json:"bogusAt,omitempty"`
@@ -111,6 +120,18 @@ type AnswerSignature struct {
 	Expiration time.Time `json:"expiration"`
 }
 
+// NegativeSOA is the signature-verified SOA behind a secure negative
+// answer. TTL is the SOA record's TTL as received (as for
+// [AnswerRecord.TTL]); Minimum is the SOA's MINIMUM field; NegativeTTL
+// is the smaller of the two, how long the negative answer may be
+// cached (RFC 2308 §5).
+type NegativeSOA struct {
+	Zone        string `json:"zone"`
+	TTL         uint32 `json:"ttl"`
+	Minimum     uint32 `json:"minimum"`
+	NegativeTTL uint32 `json:"negativeTtl"`
+}
+
 // WildcardInfo describes a wildcard-synthesised positive answer.
 //
 // Source is the reconstructed wildcard owner the validator used for
@@ -147,6 +168,11 @@ type AliasStep struct {
 
 	// Zone is the zone that signed this alias record.
 	Zone string `json:"zone"`
+
+	// TTL is the TTL of the signed CNAME or DNAME record as received
+	// (the smallest, should the RRset hold several). For a DNAME hop it
+	// is the DNAME's TTL, not that of the CNAME synthesised from it.
+	TTL uint32 `json:"ttl"`
 
 	// Verdict is the classification of this hop in isolation —
 	// useful for callers that want to know exactly which hop turned

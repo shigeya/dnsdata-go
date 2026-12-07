@@ -25,7 +25,7 @@ func (idx *zoneIndex) answer(name string, qtype uint16) resolver.Response {
 	}
 	if idx.exists[name] {
 		// Empty non-terminal: NODATA.
-		return response(rcodeNoError, idx.noDataProof(name))
+		return idx.negative(rcodeNoError, idx.noDataProof(name))
 	}
 	if owner := idx.dnameAbove(name); owner != "" {
 		return idx.dnameAnswer(name, owner)
@@ -73,7 +73,7 @@ func (idx *zoneIndex) existing(name string, qtype uint16) resolver.Response {
 			return response(rcodeNoError, cname)
 		}
 	}
-	return response(rcodeNoError, idx.noDataProof(name))
+	return idx.negative(rcodeNoError, idx.noDataProof(name))
 }
 
 // missing answers a name that does not exist: wildcard synthesis when
@@ -84,7 +84,7 @@ func (idx *zoneIndex) missing(name string, qtype uint16) resolver.Response {
 	ce := idx.closestEncloser(name)
 	wildcard := wildcardOf(ce)
 	if len(idx.byName[wildcard]) == 0 {
-		return response(rcodeNXDomain, idx.nxDomainProof(name, ce))
+		return idx.negative(rcodeNXDomain, idx.nxDomainProof(name, ce))
 	}
 	proof := idx.nextCloserProof(name, ce)
 	rs := idx.withSigs(wildcard, qtype)
@@ -94,7 +94,7 @@ func (idx *zoneIndex) missing(name string, qtype uint16) resolver.Response {
 	if len(rs) == 0 {
 		// Wildcard NODATA (RFC 5155 §7.2.5 for NSEC3).
 		proof = append(idx.encloserProof(ce), proof...)
-		return response(rcodeNoError, append(proof, idx.noDataProof(wildcard)...))
+		return idx.negative(rcodeNoError, append(proof, idx.noDataProof(wildcard)...))
 	}
 	synthesised := make([]*zone.ResourceRecord, 0, len(rs)+len(proof))
 	for _, rr := range rs {
@@ -149,6 +149,13 @@ func (idx *zoneIndex) encloserProof(ce string) []*zone.ResourceRecord {
 		return nil
 	}
 	return idx.nsec3At(idx.nsec3.matching(ce))
+}
+
+// negative builds a NODATA or NXDOMAIN response: the apex SOA and its
+// RRSIGs, then the denial proof, as the authority section of a signed
+// negative answer carries them (RFC 4035 §3.1.3).
+func (idx *zoneIndex) negative(rcode uint8, proof []*zone.ResourceRecord) resolver.Response {
+	return response(rcode, append(idx.withSigs(idx.apex, types.TypeSOA), proof...))
 }
 
 // response copies records (so callers cannot alter the authority and

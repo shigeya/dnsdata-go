@@ -125,6 +125,9 @@ func applyOutcome(result *Result, outcome *hopOutcome, combined Verdict) {
 	if result.Verdict == VerdictSecure {
 		result.Answer = outcome.Answer
 	}
+	if result.Verdict == VerdictSecureNoData || result.Verdict == VerdictSecureNXDomain {
+		result.NegativeSOA = outcome.NegativeSOA
+	}
 }
 
 // setBogus records a Bogus verdict decided outside a hop outcome.
@@ -147,6 +150,7 @@ type hopOutcome struct {
 	InsecureAt     string
 	InsecureReason string
 	NegativeReason string
+	NegativeSOA    *NegativeSOA
 	ReasonCode     string
 	Alias          *AliasStep
 	Wildcard       *WildcardInfo
@@ -278,12 +282,14 @@ func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, cu
 		return &hopOutcome{
 			Verdict:        VerdictSecureNoData,
 			NegativeReason: reason,
+			NegativeSOA:    negativeSOA(currentZone, currentName),
 		}, nil
 	}
 	if proven, reason := v.proveNXDomain(currentZone, qname); proven {
 		return &hopOutcome{
 			Verdict:        VerdictSecureNXDomain,
 			NegativeReason: reason,
+			NegativeSOA:    negativeSOA(currentZone, currentName),
 		}, nil
 	}
 	return &hopOutcome{Verdict: VerdictIndeterminate}, nil

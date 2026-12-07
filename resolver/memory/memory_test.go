@@ -240,10 +240,11 @@ func TestAuthority_Answers(t *testing.T) {
 		{"case and missing dot", "WWW.Example.Test", types.TypeA, 0, map[uint16]int{types.TypeA: 1, types.TypeRRSIG: 1}},
 		{"DS answered by the parent", "example.test.", types.TypeDS, 0, map[uint16]int{types.TypeDS: 1, types.TypeRRSIG: 1}},
 		{"DNSKEY answered by the child", "example.test.", types.TypeDNSKEY, 0, map[uint16]int{types.TypeDNSKEY: 2, types.TypeRRSIG: 1}},
-		{"no DS at an unsigned delegation", "insecure.test.", types.TypeDS, 0, map[uint16]int{types.TypeNSEC: 1, types.TypeRRSIG: 1}},
+		// Negative answers carry the apex SOA and its RRSIG (RFC 4035 §3.1.3).
+		{"no DS at an unsigned delegation", "insecure.test.", types.TypeDS, 0, map[uint16]int{types.TypeSOA: 1, types.TypeNSEC: 1, types.TypeRRSIG: 2}},
 		{"referral below an unsigned delegation", "www.insecure.test.", types.TypeA, 0, map[uint16]int{types.TypeNS: 1, types.TypeNSEC: 1, types.TypeRRSIG: 1}},
-		{"NODATA", "www.example.test.", types.TypeMX, 0, map[uint16]int{types.TypeNSEC: 1, types.TypeRRSIG: 1}},
-		{"NXDOMAIN", "nope.example.test.", types.TypeA, rcodeNXDomain, map[uint16]int{types.TypeNSEC: 2, types.TypeRRSIG: 2}},
+		{"NODATA", "www.example.test.", types.TypeMX, 0, map[uint16]int{types.TypeSOA: 1, types.TypeNSEC: 1, types.TypeRRSIG: 2}},
+		{"NXDOMAIN", "nope.example.test.", types.TypeA, rcodeNXDomain, map[uint16]int{types.TypeSOA: 1, types.TypeNSEC: 2, types.TypeRRSIG: 3}},
 		{"wildcard", "x.wild.example.test.", types.TypeA, 0, map[uint16]int{types.TypeA: 1, types.TypeNSEC: 1, types.TypeRRSIG: 2}},
 		{"name in no delegated zone answered by the root", "example.", types.TypeA, rcodeNXDomain, map[uint16]int{types.TypeNSEC: 1}}, // one NSEC covers both example. and *.
 	}

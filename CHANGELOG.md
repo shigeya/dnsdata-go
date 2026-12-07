@@ -4,6 +4,33 @@ All notable changes to dnsdata-go are recorded here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `verifier.Result.NegativeSOA` (JSON `negativeSoa`, omitted when unset):
+  on a `SecureNoData` or `SecureNXDomain` verdict, the SOA the negative
+  answer carried, from the zone that gave it (the terminal zone after
+  alias hops), when one of its RRSIGs verifies: `Zone`, the SOA's `TTL`
+  as received, its `Minimum` field, and `NegativeTTL`, the smaller of the
+  two, how long the negative answer may be cached (RFC 2308 §5). Without
+  a verifiable SOA it is nil and the verdict is unchanged, as the SOA is
+  not part of the denial proof (UP-025). Same in dnsdata-js and
+  dnsdata-rs.
+- `verifier.AliasStep.TTL` (JSON `aliases[].ttl`): the TTL of the signed
+  CNAME or DNAME record of the hop as received; for a DNAME hop, the
+  DNAME's (UP-025). Same in dnsdata-js and dnsdata-rs.
+- Shared vectors: `testdata/signed/cases.json` gains the optional keys
+  `negativeSoa` and `aliasTtls`, checked by all three, on the existing
+  negative and alias cases, and a case for the empty non-terminal
+  `wild.example.test.` (NODATA). The zone files are unchanged.
+
+### Changed
+
+- `resolver/memory` puts the apex SOA and its RRSIGs in every NODATA and
+  NXDOMAIN answer, as the authority section of a signed negative answer
+  carries them (RFC 4035 §3.1.3); they were missing.
+
 ## [0.16.0] — 2026-12-04
 
 Released together with dnsdata-js and dnsdata-rs 0.16.0. A CNAME or

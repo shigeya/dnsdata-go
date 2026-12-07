@@ -74,7 +74,7 @@ func TestValidate_CNAMEChain_TwoHops(t *testing.T) {
 	addAndSignDS(t, com, "example.com.", leaf.key, inception, expire)
 
 	leaf.addSignedRR(t, "www.example.com.", 300, types.TypeCNAME, "web.example.com.", inception, expire)
-	leaf.addSignedRR(t, "web.example.com.", 300, types.TypeCNAME, "host.example.com.", inception, expire)
+	leaf.addSignedRR(t, "web.example.com.", 120, types.TypeCNAME, "host.example.com.", inception, expire)
 	leaf.addSignedRR(t, "host.example.com.", 300, types.TypeA, "192.0.2.20", inception, expire)
 
 	resp := map[lookupKey][]*zone.ResourceRecord{
@@ -102,7 +102,11 @@ func TestValidate_CNAMEChain_TwoHops(t *testing.T) {
 		t.Errorf("Verdict = %s, want secure", res.Verdict)
 	}
 	if len(res.Aliases) != 2 {
-		t.Errorf("Aliases len = %d, want 2: %+v", len(res.Aliases), res.Aliases)
+		t.Fatalf("Aliases len = %d, want 2: %+v", len(res.Aliases), res.Aliases)
+	}
+	// Each hop carries its own CNAME's TTL.
+	if res.Aliases[0].TTL != 300 || res.Aliases[1].TTL != 120 {
+		t.Errorf("alias TTLs = %d, %d, want 300, 120", res.Aliases[0].TTL, res.Aliases[1].TTL)
 	}
 }
 
@@ -268,7 +272,7 @@ func TestValidate_DNAME_Synthesised(t *testing.T) {
 	addAndSignDS(t, com, "example.com.", leaf.key, inception, expire)
 
 	// DNAME at sub.example.com. → also.example.com.
-	leaf.addSignedRR(t, "sub.example.com.", 300, types.TypeDNAME, "also.example.com.", inception, expire)
+	leaf.addSignedRR(t, "sub.example.com.", 900, types.TypeDNAME, "also.example.com.", inception, expire)
 	leaf.addSignedRR(t, "foo.also.example.com.", 300, types.TypeA, "192.0.2.40", inception, expire)
 
 	resp := map[lookupKey][]*zone.ResourceRecord{
@@ -302,5 +306,8 @@ func TestValidate_DNAME_Synthesised(t *testing.T) {
 	step := res.Aliases[0]
 	if step.Type != "dname" || step.From != "sub.example.com." || step.Target != "foo.also.example.com." {
 		t.Errorf("alias step = %+v, want DNAME sub.example.com. → foo.also.example.com.", step)
+	}
+	if step.TTL != 900 {
+		t.Errorf("alias TTL = %d, want 900 (the DNAME's)", step.TTL)
 	}
 }

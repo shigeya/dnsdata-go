@@ -47,7 +47,15 @@ type vectorCase struct {
 	// AliasWildcards, when set, lists the source of each alias hop's
 	// wildcard, one per hop in order ("" for a hop with none).
 	AliasWildcards []string `json:"aliasWildcards,omitempty"`
+	// AliasTTLs, when set, lists the TTL of each alias hop in order.
+	AliasTTLs []uint32 `json:"aliasTtls,omitempty"`
+	// NegativeSOA, when set, is the Result's negativeSoa.
+	NegativeSOA *verifier.NegativeSOA `json:"negativeSoa,omitempty"`
 }
+
+// exampleTestSOA is the negativeSoa of a negative answer from
+// example.test.: SOA TTL 3600, MINIMUM 300.
+var exampleTestSOA = &verifier.NegativeSOA{Zone: "example.test.", TTL: 3600, Minimum: 300, NegativeTTL: 300}
 
 func ptr(s string) *string { return &s }
 
@@ -56,17 +64,19 @@ const clockNow = "2026-06-01T00:00:00Z"
 var vectorCases = []vectorCase{
 	{QName: "www.example.test.", QType: 1, Clock: clockNow, Verdict: "secure"},
 	{QName: "key.example.test.", QType: 65400, Clock: clockNow, Verdict: "secure"},
-	{QName: "nope.example.test.", QType: 1, Clock: clockNow, Verdict: "secure-nxdomain"},
-	{QName: "www.example.test.", QType: 15, Clock: clockNow, Verdict: "secure-nodata"},
+	// UP-025: a secure negative answer carries the SOA it came with.
+	{QName: "nope.example.test.", QType: 1, Clock: clockNow, Verdict: "secure-nxdomain", NegativeSOA: exampleTestSOA},
+	{QName: "www.example.test.", QType: 15, Clock: clockNow, Verdict: "secure-nodata", NegativeSOA: exampleTestSOA},
+	{QName: "wild.example.test.", QType: 1, Clock: clockNow, Verdict: "secure-nodata", NegativeSOA: exampleTestSOA},
 	{QName: "x.wild.example.test.", QType: 1, Clock: clockNow, Verdict: "secure", Wildcard: ptr("*.wild.example.test.")},
 	{QName: "alias.example.test.", QType: 1, Clock: clockNow, Verdict: "secure",
-		Wildcard: ptr(""), AliasWildcards: []string{""}},
+		Wildcard: ptr(""), AliasWildcards: []string{""}, AliasTTLs: []uint32{3600}},
 	// UP-024: the CNAME is synthesised from a wildcard, the answer is not.
 	{QName: "x.wc.example.test.", QType: 1, Clock: clockNow, Verdict: "secure",
-		Wildcard: ptr(""), AliasWildcards: []string{"*.wc.example.test."}},
+		Wildcard: ptr(""), AliasWildcards: []string{"*.wc.example.test."}, AliasTTLs: []uint32{3600}},
 	// Both the CNAME and the answer it leads to are synthesised.
 	{QName: "x.wcw.example.test.", QType: 1, Clock: clockNow, Verdict: "secure",
-		Wildcard: ptr("*.wild.example.test."), AliasWildcards: []string{"*.wcw.example.test."}},
+		Wildcard: ptr("*.wild.example.test."), AliasWildcards: []string{"*.wcw.example.test."}, AliasTTLs: []uint32{3600}},
 	{QName: "www.insecure.test.", QType: 1, Clock: clockNow, Verdict: "insecure"},
 	{QName: "www.example.test.", QType: 1, Clock: "2036-06-01T00:00:00Z", Verdict: "bogus"},
 	{QName: "www.example.test.", QType: 1, Clock: "2025-06-01T00:00:00Z", Verdict: "bogus"},
@@ -80,7 +90,8 @@ const vectorDescription = "Signed hierarchy shared by dnsdata-go, dnsdata-js, an
 	"2026-01-01..2036-01-01. Serve the three zone files from an in-memory authority, validate each " +
 	"case at its clock, and expect the verdict and, where given, the reasonCode, the source of the " +
 	"Result's wildcard (wildcard; \"\" for none) and the source of each alias hop's wildcard in order " +
-	"(aliasWildcards; \"\" for none). Keep these files byte-identical in every repository."
+	"(aliasWildcards; \"\" for none), the TTL of each alias hop in order (aliasTtls), and the Result's " +
+	"negativeSoa (negativeSoa). Keep these files byte-identical in every repository."
 
 func TestSignedVectors(t *testing.T) {
 	if *update {
@@ -113,6 +124,7 @@ func TestSignedVectors(t *testing.T) {
 				t.Errorf("reasonCode %q, want %q (%s)", res.ReasonCode, c.ReasonCode, res.BogusReason)
 			}
 			checkVectorWildcards(t, c, res)
+			checkVectorTTLs(t, c, res)
 		})
 	}
 }
@@ -135,6 +147,28 @@ func checkVectorWildcards(t *testing.T, c vectorCase, res *verifier.Result) {
 	}
 	if !slices.Equal(got, c.AliasWildcards) {
 		t.Errorf("alias wildcards %q, want %q", got, c.AliasWildcards)
+	}
+}
+
+// checkVectorTTLs compares the alias TTLs and the negativeSoa a case
+// expects, when it gives them, with the Result's.
+func checkVectorTTLs(t *testing.T, c vectorCase, res *verifier.Result) {
+	t.Helper()
+	if c.AliasTTLs != nil {
+		got := make([]uint32, len(res.Aliases))
+		for i, a := range res.Aliases {
+			got[i] = a.TTL
+		}
+		if !slices.Equal(got, c.AliasTTLs) {
+			t.Errorf("alias TTLs %v, want %v", got, c.AliasTTLs)
+		}
+	}
+	if c.NegativeSOA != nil {
+		if res.NegativeSOA == nil {
+			t.Errorf("negativeSoa nil, want %+v", *c.NegativeSOA)
+		} else if *res.NegativeSOA != *c.NegativeSOA {
+			t.Errorf("negativeSoa %+v, want %+v", *res.NegativeSOA, *c.NegativeSOA)
+		}
 	}
 }
 
@@ -191,6 +225,34 @@ func loadVectorCases(t *testing.T) []vectorCase {
 	return doc.Cases
 }
 
+// TestSignedVectorCasesMatchSource checks that cases.json is what
+// -update would write from vectorCases, so the file can be edited by
+// hand (without re-signing the zones) and still stay in step.
+func TestSignedVectorCasesMatchSource(t *testing.T) {
+	want, err := marshalVectorCases()
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := os.ReadFile(filepath.Join(signedDir, "cases.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(got, want) {
+		t.Errorf("cases.json differs from vectorCases; want:\n%s", want)
+	}
+}
+
+func marshalVectorCases() ([]byte, error) {
+	cases, err := json.MarshalIndent(struct {
+		Description string       `json:"description"`
+		Cases       []vectorCase `json:"cases"`
+	}{vectorDescription, vectorCases}, "", "  ")
+	if err != nil {
+		return nil, err
+	}
+	return append(cases, '\n'), nil
+}
+
 // writeVectors regenerates testdata/signed (only with -update).
 func writeVectors(t *testing.T) {
 	t.Helper()
@@ -217,14 +279,11 @@ func writeVectors(t *testing.T) {
 		t.Fatal(err)
 	}
 	writeVectorFile(t, "root-anchors.json", buf.Bytes())
-	cases, err := json.MarshalIndent(struct {
-		Description string       `json:"description"`
-		Cases       []vectorCase `json:"cases"`
-	}{vectorDescription, vectorCases}, "", "  ")
+	cases, err := marshalVectorCases()
 	if err != nil {
 		t.Fatal(err)
 	}
-	writeVectorFile(t, "cases.json", append(cases, '\n'))
+	writeVectorFile(t, "cases.json", cases)
 }
 
 func writeVectorFile(t *testing.T, name string, data []byte) {
