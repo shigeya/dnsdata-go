@@ -97,10 +97,29 @@ func checkVerdicts(t *testing.T, h *hierarchy, insecure ...string) {
 					t.Errorf("InsecureReason = %q, want it to mention opt-out", res.InsecureReason)
 				}
 			}
+			checkInsecureCode(t, res)
 			if res.Verdict != want {
 				t.Errorf("Verdict = %v (bogus %q at %q), want %v", res.Verdict, res.BogusReason, res.BogusAt, want)
 			}
 		})
+	}
+}
+
+// checkInsecureCode checks the reason code of an Insecure result: an
+// Opt-Out span is opt-out, a proven absence of DS (NSEC, or a matching
+// NSEC3) is no-ds, and both wrap ErrNoDS (UF-019).
+func checkInsecureCode(t *testing.T, res *verifier.Result) {
+	t.Helper()
+	if res.Verdict != verifier.VerdictInsecure {
+		return
+	}
+	want := verifier.CodeNoDS
+	if strings.Contains(res.InsecureReason, "opt-out") {
+		want = verifier.CodeOptOut
+	}
+	if res.ReasonCode != want || !errors.Is(res.Err(), verifier.ErrNoDS) {
+		t.Errorf("ReasonCode = %q, Err() = %v, want %q wrapping ErrNoDS (reason %q)",
+			res.ReasonCode, res.Err(), want, res.InsecureReason)
 	}
 }
 

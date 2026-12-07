@@ -3,6 +3,7 @@ package verifier_test
 import (
 	"context"
 	"encoding/base32"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -111,6 +112,10 @@ func TestValidate_Insecure_NoDS_NSEC3Proof(t *testing.T) {
 	if !strings.Contains(res.InsecureReason, "NSEC3") {
 		t.Errorf("InsecureReason = %q, want it to mention NSEC3", res.InsecureReason)
 	}
+	// A matching NSEC3 proves the DS absent: no-ds, not opt-out (UF-019).
+	if res.ReasonCode != verifier.CodeNoDS {
+		t.Errorf("ReasonCode = %q, want %q", res.ReasonCode, verifier.CodeNoDS)
+	}
 }
 
 // TestValidate_Insecure_NoDS_NSEC3_OptOut covers the looser NSEC3
@@ -167,6 +172,13 @@ func TestValidate_Insecure_NoDS_NSEC3_OptOut(t *testing.T) {
 	}
 	if !strings.Contains(res.InsecureReason, "opt-out") {
 		t.Errorf("InsecureReason = %q, want it to mention opt-out", res.InsecureReason)
+	}
+	// UF-019: an Opt-Out span has its own code, under the same sentinel.
+	if res.ReasonCode != verifier.CodeOptOut {
+		t.Errorf("ReasonCode = %q, want %q", res.ReasonCode, verifier.CodeOptOut)
+	}
+	if !errors.Is(res.Err(), verifier.ErrNoDS) {
+		t.Errorf("Err() = %v, want it to wrap ErrNoDS", res.Err())
 	}
 }
 

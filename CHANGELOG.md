@@ -4,6 +4,25 @@ All notable changes to dnsdata-go are recorded here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed
+
+- `verifier.Result.ReasonCode` tells the three kinds of insecure
+  delegation apart (UF-019). `no-ds` now means only a DS proven absent by
+  an NSEC, or by an NSEC3 matching the child's name. An NSEC3 with the
+  Opt-Out flag covering the child's name (RFC 5155 §6, §9.2) gives the
+  new code `opt-out` (`CodeOptOut`): it proves no signed delegation
+  there, not that the DS is absent. A DS RRset holding no DS of an
+  implemented algorithm and digest type (RFC 4035 §5.2, RFC 6840 §5.2;
+  UF-017) gives the new code `ds-unsupported` (`CodeDSUnsupported`).
+  Both were `no-ds` before. The verdict (Insecure), `InsecureAt`,
+  `InsecureReason` and the sentinel are unchanged: `Result.Err()` wraps
+  `ErrNoDS` for all three, so `errors.Is(res.Err(), ErrNoDS)` sees every
+  insecure delegation as before. Same in dnsdata-js and dnsdata-rs.
+- Shared vectors: `testdata/signed/cases.json` pins `reasonCode: "no-ds"`
+  on `www.insecure.test.` (an NSEC proof).
+
 ## [0.17.0] — 2026-12-07
 
 Released together with dnsdata-js and dnsdata-rs 0.17.0. A secure

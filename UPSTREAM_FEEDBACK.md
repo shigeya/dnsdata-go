@@ -69,6 +69,7 @@ work shows as v0.4.0.
 | [UF-016](#uf-016) | `NewRRSig` (and `Zone.SignRR`) set the RRSIG Labels to the number of dots: one too many for the root and for a wildcard owner, so an RRSIG made at `*.example.` did not verify the answers synthesised from it (RFC 4034 §3.1.3) | `dnssec/rrsig.ts` (signing constructor) | bug | fixed in Go and dnsdata-js; dnsdata-rs not affected | main | main | — |
 | [UF-017](#uf-017) | A delegation whose DS RRset holds no DS with an implemented algorithm and digest type is Bogus (`ds-mismatch`, or an unsupported-algorithm error for an Ed448 DS) instead of Insecure (RFC 4035 §5.2, RFC 6840 §5.2). Fixed narrowly: Insecure `no-ds` only when no DS is usable | `verifier/chain.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
 | [UF-018](#uf-018) | The default DoH providers are Google, Cloudflare, Quad9 in dnsdata-js but Cloudflare, Google, Quad9 in Go (since `3a8b8a4`), so a client without providers asks a different one first | `resolver/doh/client.ts` (`default_providers`) | drift | fixed in dnsdata-js; dnsdata-rs affected, same order (Cloudflare, Google; no Quad9) | — | main | same order |
+| [UF-019](#uf-019) | The reason code `no-ds` covered three kinds of insecure delegation: a DS proven absent, an Opt-Out NSEC3 covering the child (which proves no signed delegation, not an absent DS), and a DS RRset with no usable DS (UF-017). Fixed: the new codes `opt-out` and `ds-unsupported`, with the same sentinel, which changes JSON values | `verifier/negative.ts`, `verifier/chain.ts`, `verifier/reason.ts` | api-shape | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
 
 UF status legend:
 
@@ -589,6 +590,28 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 **dnsdata-rs:** affected only in that it must keep the same order, which it does: its defaults are Cloudflare then Google, without Quad9 (whose endpoint does not answer HTTP/1.1 or cross-origin requests; DESIGN.md §5).
 
 **Tracking:** fixed in dnsdata-js (on main); Go is the reference; dnsdata-rs has the same order.
+
+---
+
+## UF-019
+
+### `no-ds` named three kinds of insecure delegation
+
+**TS source:** `packages/core/src/verifier/negative.ts`, `verifier/chain.ts`, `verifier/reason.ts`. Go: `verifier/negative.go`, `verifier/chain.go`, `verifier/reason.go`; dnsdata-rs: `verifier/negative.rs`, `verifier/chain.rs`, `verifier/reason.rs`.
+
+**Problem.** An Insecure verdict at a delegation carried the reason code `no-ds` in three cases of different strength: (1) the parent proved with an NSEC, or with an NSEC3 matching the child's name, that the child has no DS; (2) an NSEC3 with the Opt-Out flag covers the child's name, which proves only that no signed delegation exists in that span (RFC 5155 §6), not whether a DS exists, and is treated as insecure by RFC 5155 §9.2; (3) the DS RRset exists but holds no DS of an implemented algorithm and digest type (RFC 4035 §5.2, RFC 6840 §5.2; UF-017). A caller could tell them apart only from the text of `insecureReason`, which is not meant to be parsed.
+
+**Fix.** Two new codes: `opt-out` for (2) and `ds-unsupported` for (3); `no-ds` keeps (1). Each maps to the same sentinel as `no-ds` (Go `ErrNoDS`, dnsdata-js `VerifierNoDSError`, dnsdata-rs `Error::is_no_ds()`), so a caller that checks the sentinel sees no change. The verdict, `insecureAt` and `insecureReason` are unchanged; only the `reasonCode` value changes. The proof functions return the code with the reason, so the code does not depend on the text. dnsdata-rs marks `ReasonCode` `#[non_exhaustive]`, so later codes do not break an exhaustive `match`.
+
+**Consumers.** mailsec-probe sees `opt-out` or `ds-unsupported` where it saw `no-ds` for those delegations; sentinel checks are unaffected.
+
+**Go-side handling.** `proveNoDS` / `proveNoDSWithNSEC3` return `(code, reason)`; `noDSDescent` carries the code; the `dsSetUnusable` branch uses `CodeDSUnsupported`. Tests: `verifier/negative_test.go` (an Opt-Out NSEC3 gives `opt-out` and `Err()` wraps `ErrNoDS`; a matching NSEC3 gives `no-ds`), `verifier/ds_support_test.go` (the UF-017 cases expect `ds-unsupported`). Shared vector `www.insecure.test.` pins `no-ds` for an NSEC proof.
+
+**dnsdata-js:** the same; `no_ds_proof()` returns `{ code, reason }`, the existing `prove_no_ds*` functions keep their types. Tests `tests/verifier/ds_support.spec.ts` and an Opt-Out case.
+
+**dnsdata-rs:** the same, with `ReasonCode::OptOut` / `ReasonCode::DsUnsupported` and `#[non_exhaustive]`. The verifier golden from Go gains an Opt-Out scenario (`nsec3-opt-out`, Insecure `opt-out`), and its `ds-unknown-algorithm` scenario is now `ds-unsupported`.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (all on main).
 
 ---
 

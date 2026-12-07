@@ -12,23 +12,24 @@ import (
 // resolver previously deposited into parent (RFC 4035 §5.4 for NSEC;
 // RFC 5155 §8.9 for NSEC3).
 //
-// On success the returned reason gives a short human-readable label
-// suitable for diagnostic output. On failure (either no proof was
-// present or a candidate proof failed signature verification) reason
-// explains why.
+// On success code is the reason code of the Insecure delegation
+// ([CodeNoDS], or [CodeOptOut] for an Opt-Out NSEC3) and reason a
+// short human-readable label suitable for diagnostic output. On
+// failure (either no proof was present or a candidate proof failed
+// signature verification) code is empty and reason explains why.
 //
 // The function never returns an error: signature verification
-// failures cause this individual candidate proof to be skipped, and a
-// false return is the safe / conservative outcome ("we can't make any
+// failures cause this individual candidate proof to be skipped, and an
+// empty code is the safe / conservative outcome ("we can't make any
 // Insecure claim, fall back to existing behaviour").
-func (v *Verifier) proveNoDS(parent *dnssec.Zone, childName string) (bool, string) {
+func (v *Verifier) proveNoDS(parent *dnssec.Zone, childName string) (code, reason string) {
 	if proven, why := v.proveNoDSWithNSEC(parent, childName); proven {
-		return true, why
+		return CodeNoDS, why
 	}
-	if proven, why := v.proveNoDSWithNSEC3(parent, childName); proven {
-		return true, why
+	if code, why := v.proveNoDSWithNSEC3(parent, childName); code != "" {
+		return code, why
 	}
-	return false, "no NSEC/NSEC3 records prove no-DS for " + childName
+	return "", "no NSEC/NSEC3 records prove no-DS for " + childName
 }
 
 // proveNoDSWithNSEC searches parent for a single NSEC RR whose owner
@@ -62,10 +63,13 @@ func (v *Verifier) proveNoDSWithNSEC(parent *dnssec.Zone, childName string) (boo
 // The first NSEC3PARAM in parent supplies the hash parameters. If no
 // NSEC3PARAM is present, every NSEC3 in parent is tried with its own
 // (algorithm, iterations, salt).
-func (v *Verifier) proveNoDSWithNSEC3(parent *dnssec.Zone, childName string) (bool, string) {
+//
+// The code is [CodeNoDS] for a matching denial and [CodeOptOut] for an
+// Opt-Out span, empty when neither is proven.
+func (v *Verifier) proveNoDSWithNSEC3(parent *dnssec.Zone, childName string) (code, reason string) {
 	candidates := nsec3Handlers(parent)
 	if len(candidates) == 0 {
-		return false, ""
+		return "", ""
 	}
 
 	// Matching denial: owner-hash == hash(childName).
@@ -84,7 +88,7 @@ func (v *Verifier) proveNoDSWithNSEC3(parent *dnssec.Zone, childName string) (bo
 		if err != nil || !ok {
 			continue
 		}
-		return true, fmt.Sprintf("NSEC3 at %s (matching hash) asserts NS without DS", c.owner)
+		return CodeNoDS, fmt.Sprintf("NSEC3 at %s (matching hash) asserts NS without DS", c.owner)
 	}
 
 	// Covering denial with opt-out.
@@ -103,9 +107,9 @@ func (v *Verifier) proveNoDSWithNSEC3(parent *dnssec.Zone, childName string) (bo
 		if err != nil || !ok {
 			continue
 		}
-		return true, fmt.Sprintf("NSEC3 at %s opt-out covers hash of %s", c.owner, childName)
+		return CodeOptOut, fmt.Sprintf("NSEC3 at %s opt-out covers hash of %s", c.owner, childName)
 	}
-	return false, ""
+	return "", ""
 }
 
 // nsecCandidate pairs an NSEC handler with its owner name so the

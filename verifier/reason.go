@@ -10,10 +10,18 @@ import (
 // maps to a sentinel that [Result.Err] wraps (ErrBogus alone where none
 // is named).
 const (
-	// CodeNoDS: Insecure delegation proven by NSEC / NSEC3, or whose DS
-	// RRset holds no DS of an implemented algorithm and digest type
-	// (RFC 4035 §5.2; UF-017) → [ErrNoDS].
+	// CodeNoDS: Insecure delegation whose DS is proven absent by an NSEC,
+	// or by an NSEC3 matching the child's name → [ErrNoDS].
 	CodeNoDS = "no-ds"
+	// CodeOptOut: Insecure delegation inferred from an NSEC3 with the
+	// Opt-Out flag covering the child's name (RFC 5155 §6, §9.2). It
+	// proves only that no signed delegation exists there, not that the
+	// DS is absent (UF-019) → [ErrNoDS].
+	CodeOptOut = "opt-out"
+	// CodeDSUnsupported: Insecure delegation whose DS RRset holds no DS
+	// of an implemented algorithm and digest type (RFC 4035 §5.2,
+	// RFC 6840 §5.2; UF-017, UF-019) → [ErrNoDS].
+	CodeDSUnsupported = "ds-unsupported"
 	// CodeNoDNSKEY: a child zone with a DS has no DNSKEY → [ErrNoDNSKEY].
 	CodeNoDNSKEY = "no-dnskey"
 	// CodeTrustAnchorMismatch: no root KSK matches a trust anchor (or
@@ -53,6 +61,8 @@ const (
 // ErrBogus alone.
 var codeSentinels = map[string]error{
 	CodeNoDS:                 ErrNoDS,
+	CodeOptOut:               ErrNoDS,
+	CodeDSUnsupported:        ErrNoDS,
 	CodeNoDNSKEY:             ErrNoDNSKEY,
 	CodeTrustAnchorMismatch:  ErrTrustAnchorMismatch,
 	CodeDSMismatch:           ErrDSMismatch,

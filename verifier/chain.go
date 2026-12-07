@@ -197,7 +197,7 @@ func (v *Verifier) validateOneHop(ctx context.Context, qname string, qtype uint1
 				Verdict:        VerdictInsecure,
 				InsecureAt:     childName,
 				InsecureReason: result.InsecureReason,
-				ReasonCode:     CodeNoDS,
+				ReasonCode:     d.code,
 			}, nil
 		case descendBogus:
 			reason := result.BogusReason
@@ -339,6 +339,7 @@ type descent struct {
 	zone   *dnssec.Zone   // the child zone, once its DNSKEYs are loaded
 	ksk    *dnssec.DNSKey // the child KSK, when descended
 	sigs   []SigCheck     // the DS, then DNSKEY, RRSIG checks made
+	code   string         // why the delegation is insecure, for descendInsecure
 }
 
 // descendInto attempts to walk one level of the chain: load and
@@ -375,7 +376,7 @@ func (v *Verifier) descendInto(ctx context.Context, parentZone *dnssec.Zone, par
 	if dsSetUnusable(parentZone, childName) {
 		result.InsecureReason = fmt.Sprintf(
 			"no DS for %s at %s has a supported algorithm and digest type", childName, parentName)
-		return descent{status: descendInsecure, sigs: dsCheck.sigs}, nil
+		return descent{status: descendInsecure, code: CodeDSUnsupported, sigs: dsCheck.sigs}, nil
 	}
 
 	// Load DNSKEY for child into a new zone parented at parentZone so
@@ -447,9 +448,9 @@ func (v *Verifier) noDSDescent(parentZone *dnssec.Zone, childName string, result
 		// it (RFC 6840 §4.1). Leaf resolution follows the DNAME.
 		return descent{status: descendNoCut}
 	}
-	if proven, reason := v.proveNoDS(parentZone, childName); proven {
+	if code, reason := v.proveNoDS(parentZone, childName); code != "" {
 		result.InsecureReason = reason
-		return descent{status: descendInsecure}
+		return descent{status: descendInsecure, code: code}
 	}
 	return descent{status: descendNoCut}
 }

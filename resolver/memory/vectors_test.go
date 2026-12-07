@@ -77,7 +77,8 @@ var vectorCases = []vectorCase{
 	// Both the CNAME and the answer it leads to are synthesised.
 	{QName: "x.wcw.example.test.", QType: 1, Clock: clockNow, Verdict: "secure",
 		Wildcard: ptr("*.wild.example.test."), AliasWildcards: []string{"*.wcw.example.test."}, AliasTTLs: []uint32{3600}},
-	{QName: "www.insecure.test.", QType: 1, Clock: clockNow, Verdict: "insecure"},
+	// UF-019: the DS is proven absent by an NSEC, so no-ds (not opt-out).
+	{QName: "www.insecure.test.", QType: 1, Clock: clockNow, Verdict: "insecure", ReasonCode: "no-ds"},
 	{QName: "www.example.test.", QType: 1, Clock: "2036-06-01T00:00:00Z", Verdict: "bogus"},
 	{QName: "www.example.test.", QType: 1, Clock: "2025-06-01T00:00:00Z", Verdict: "bogus"},
 	// UF-010: a CNAME or DNAME to the root is an invalid target.

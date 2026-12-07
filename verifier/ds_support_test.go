@@ -85,24 +85,24 @@ type dsSupportCase struct {
 var dsSupportCases = []dsSupportCase{
 	{"unknown algorithm only", func(t *testing.T, _ *reasonFixture, c *signedZone) []string {
 		return []string{dsValue(t, c.key, unknownDSAlgorithm, digestTypeSHA256)}
-	}, verifier.VerdictInsecure, verifier.CodeNoDS},
+	}, verifier.VerdictInsecure, verifier.CodeDSUnsupported},
 
 	{"unknown digest type only", func(t *testing.T, _ *reasonFixture, c *signedZone) []string {
 		return []string{dsValue(t, c.key, c.key.Algorithm, unknownDigestType)}
-	}, verifier.VerdictInsecure, verifier.CodeNoDS},
+	}, verifier.VerdictInsecure, verifier.CodeDSUnsupported},
 
 	{"unknown algorithm and unknown digest type", func(t *testing.T, _ *reasonFixture, c *signedZone) []string {
 		return []string{
 			dsValue(t, c.key, unknownDSAlgorithm, digestTypeSHA256),
 			dsValue(t, c.key, c.key.Algorithm, unknownDigestType),
 		}
-	}, verifier.VerdictInsecure, verifier.CodeNoDS},
+	}, verifier.VerdictInsecure, verifier.CodeDSUnsupported},
 
 	// The DS matches a key, but the key's algorithm cannot be verified.
 	{"unimplemented key algorithm only", func(t *testing.T, f *reasonFixture, c *signedZone) []string {
 		ed448 := addEd448Key(t, c, f)
 		return []string{dsValue(t, ed448, ed448Algorithm, digestTypeSHA256)}
-	}, verifier.VerdictInsecure, verifier.CodeNoDS},
+	}, verifier.VerdictInsecure, verifier.CodeDSUnsupported},
 
 	{"usable DS beside an unknown one", func(t *testing.T, _ *reasonFixture, c *signedZone) []string {
 		return []string{

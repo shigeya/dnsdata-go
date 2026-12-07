@@ -34,8 +34,10 @@ var (
 	// together with the code's own sentinel when it has one.
 	ErrBogus = errors.New("verifier: bogus")
 
-	// ErrNoDS ([CodeNoDS], via [Result.Err]): the parent proved with
-	// NSEC / NSEC3 that a child zone has no DS rrset, so the chain
+	// ErrNoDS ([CodeNoDS], [CodeOptOut], [CodeDSUnsupported], via
+	// [Result.Err]): the delegation to a child zone is insecure — the
+	// parent proved with NSEC / NSEC3 that it has no DS, an Opt-Out
+	// NSEC3 covers it, or none of its DS is supported — so the chain
 	// ends there and the verdict is Insecure.
 	ErrNoDS = errors.New("verifier: no DS records")
 
