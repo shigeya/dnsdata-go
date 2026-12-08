@@ -318,6 +318,7 @@ release; [`CHANGELOG.md`](CHANGELOG.md) has the detail and
 | v0.17.0 | Released with dnsdata-js and dnsdata-rs 0.17.0. `Result.NegativeSOA` (the verified SOA of a secure negative answer and its RFC 2308 negative-caching TTL) and `AliasStep.TTL`; `resolver/memory` puts the apex SOA in negative answers; `negativeSoa` / `aliasTtls` in the shared signed vectors | UP-025 |
 | v0.18.0 | Released with dnsdata-js and dnsdata-rs 0.18.0. The reason codes `opt-out` (an Opt-Out NSEC3 covers the delegation) and `ds-unsupported` (no DS is usable), both under `ErrNoDS`, apart from `no-ds` (a DS proven absent); `reasonCode` on the insecure case of the shared signed vectors | UF-019 |
 | v0.19.0 | Released with dnsdata-js and dnsdata-rs 0.19.0. Opt-in zone-cut discovery from the RRSIG signer names (`WithCutDiscovery(CutBySigner)`): the DS is asked for at the zone cuts only, with a fallback to the label walk reported as a `cut-fallback` step; `dnsview -cut-discovery` | UP-026 |
+| v0.20.0 | Released with dnsdata-js and dnsdata-rs 0.20.0. `dnsview -transport udp\|dot\|doh` validates against one DoT or DoH server as well as plain DNS; the library is unchanged | UP-023 |
 
 The DoH client (UP-007) shipped in v0.1.0 and its dnsdata-js port
 landed with the dnsdata-js refactor.
