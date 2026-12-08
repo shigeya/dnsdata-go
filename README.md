@@ -116,7 +116,11 @@ dnsview -server 192.0.2.53 -type A,TXT example.com.
 ```
 
 Queries go over UDP (sent up to three times, two seconds apart, when no
-reply comes), retried over TCP on truncation. `-anchors FILE`
+reply comes), retried over TCP on truncation. `-transport dot` sends
+them over TLS instead (`-server` is `host` or `host:port`, port 853; the
+certificate must match the host) and `-transport doh` over HTTPS
+(`-server` is an `https://` URL); the line's `server` is the server as
+normalised for its transport. `-anchors FILE`
 replaces the built-in IANA root anchors, `-cd` sets the CD bit and
 `-timeout` (default 10s) bounds each query. `-cut-discovery signer`
 finds the zone cuts from the RRSIG signer names, asking for the DS at

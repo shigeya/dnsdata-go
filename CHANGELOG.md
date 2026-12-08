@@ -4,6 +4,19 @@ All notable changes to dnsdata-go are recorded here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- `dnsview -transport udp|dot|doh` chooses the transport (UP-023):
+  `udp` (the default: plain DNS, TCP on truncation; `-server` is `ip` or
+  `ip:port`, port 53), `dot` (DNS over TLS; `-server` is `host` or
+  `host:port`, port 853, and the certificate must match the host) or
+  `doh` (DNS over HTTPS; `-server` is an `https://` URL, the only
+  provider). The line's `"server"` is the server as normalised for its
+  transport. Without `-transport` the arguments, lines and exit codes
+  are as before. Same in dnsdata-js and dnsdata-rs.
+
 ## [0.19.0] — 2026-12-07
 
 Released together with dnsdata-js and dnsdata-rs 0.19.0. The verifier

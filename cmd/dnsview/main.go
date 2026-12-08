@@ -5,7 +5,7 @@
 //
 // Usage:
 //
-//	dnsview -server ADDR [-type A,AAAA] [-anchors FILE] [-cd] [-opkey] [-cut-discovery label|signer] [-timeout 10s] NAME...
+//	dnsview -server ADDR [-transport udp|dot|doh] [-type A,AAAA] [-anchors FILE] [-cd] [-opkey] [-cut-discovery label|signer] [-timeout 10s] NAME...
 //
 // Each NAME is queried for each -type, in order, and produces one line:
 //
@@ -13,8 +13,16 @@
 //
 // "error" is present only when validation could not run to completion;
 // "result" is the verifier's Result as it marshals itself (DESIGN.md
-// MUST 10), or null when no Result was produced. Queries go to the
-// server over UDP, retried over TCP when the answer is truncated.
+// MUST 10), or null when no Result was produced.
+//
+// -transport chooses how the queries reach the server: udp (the
+// default: plain DNS, UDP then TCP on truncation; -server is ip or
+// ip:port, port 53), dot (DNS over TLS; -server is host or host:port,
+// port 853, and the certificate must match the host) or doh (DNS over
+// HTTPS; -server is an https:// URL, the only provider). The line's
+// "server" is the server as normalised for its transport. Without
+// -transport the arguments and the lines are as before.
+//
 // Without -anchors the built-in IANA root anchors are used.
 // -cut-discovery selects how the verifier finds the zone cuts:
 // label (the default, [verifier.CutByLabel]) or signer
@@ -47,6 +55,6 @@ func main() {
 		stdout:      os.Stdout,
 		stderr:      os.Stderr,
 		now:         time.Now,
-		newResolver: authResolver,
+		newResolver: netResolver,
 	}))
 }

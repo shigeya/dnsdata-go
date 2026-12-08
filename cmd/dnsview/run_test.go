@@ -8,12 +8,16 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/shigeya/dnsdata-go/dnssec"
 	"github.com/shigeya/dnsdata-go/resolver"
+	"github.com/shigeya/dnsdata-go/resolver/auth"
+	"github.com/shigeya/dnsdata-go/resolver/doh"
+	"github.com/shigeya/dnsdata-go/resolver/dot"
 	"github.com/shigeya/dnsdata-go/resolver/memory"
 	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/verifier"
@@ -355,6 +359,82 @@ func TestRun_ConfigReachesTheResolver(t *testing.T) {
 	if got.cuts != verifier.CutByLabel {
 		t.Errorf("cuts %v, want CutByLabel by default", got.cuts)
 	}
+	if got.transport != transportUDP {
+		t.Errorf("transport %q, want udp by default", got.transport)
+	}
+}
+
+// Each transport normalises -server in its own way, and the line's
+// "server" is the normalised form.
+func TestRun_TransportAndItsServerReachTheResolver(t *testing.T) {
+	for _, c := range []struct {
+		flag, server string
+		transport    transport
+		normalised   string
+	}{
+		{"udp", "192.0.2.53", transportUDP, "192.0.2.53:53"},
+		{"dot", "dns.example", transportDoT, "dns.example:853"},
+		{"dot", "2001:db8::53", transportDoT, "[2001:db8::53]:853"},
+		{"dot", "192.0.2.53:8853", transportDoT, "192.0.2.53:8853"},
+		{"doh", "https://dns.example/dns-query", transportDoH, "https://dns.example/dns-query"},
+	} {
+		t.Run(c.flag+" "+c.server, func(t *testing.T) {
+			var got config
+			var stdout, stderr bytes.Buffer
+			run([]string{"-transport", c.flag, "-server", c.server, "x.test."}, env{
+				stdout: &stdout, stderr: &stderr, now: time.Now,
+				newResolver: func(cfg config) verifier.Resolver {
+					got = cfg
+					return verifier.ResolverFunc(func(context.Context, string, uint16) (resolver.Response, error) {
+						return resolver.Response{}, errors.New("offline")
+					})
+				},
+			})
+			if got.transport != c.transport || got.server != c.normalised {
+				t.Errorf("transport %q server %q, want %q %q", got.transport, got.server, c.transport, c.normalised)
+			}
+			if lines := decodeLines(t, stdout.String()); lines[0].Server != c.normalised {
+				t.Errorf("line server %q, want %q", lines[0].Server, c.normalised)
+			}
+		})
+	}
+}
+
+// The command's own factory builds the client of the transport, aimed at
+// the normalised server.
+func TestNewClient_PerTransport(t *testing.T) {
+	udp, ok := newClient(config{transport: transportUDP, server: "192.0.2.53:53"}).(*auth.Client)
+	if !ok || !slices.Equal(udp.Servers(), []string{"192.0.2.53:53"}) {
+		t.Errorf("udp: %T %v", udp, udp)
+	}
+	tls, ok := newClient(config{transport: transportDoT, server: "dns.example:853"}).(*dot.Client)
+	if !ok || !slices.Equal(tls.Servers(), []string{"dns.example:853"}) {
+		t.Errorf("dot: %T %v", tls, tls)
+	}
+	https, ok := newClient(config{transport: transportDoH, server: "https://dns.example/dns-query"}).(*doh.Client)
+	if !ok || !slices.Equal(https.Providers(), []string{"https://dns.example/dns-query"}) {
+		t.Errorf("doh: %T %v", https, https)
+	}
+	if netResolver(config{transport: transportDoT, server: "dns.example:853"}) == nil {
+		t.Error("netResolver: nil")
+	}
+}
+
+func TestRun_TransportUsageMessages(t *testing.T) {
+	for _, c := range []struct {
+		args []string
+		want string
+	}{
+		{[]string{"-server", "192.0.2.53", "-transport", "tcp", "x.test."}, `-transport must be udp, dot or doh, got "tcp"`},
+		{[]string{"-server", "192.0.2.53", "-transport", "doh", "x.test."}, `-transport doh needs an https:// URL as -server, got "192.0.2.53"`},
+		// Checked before -timeout.
+		{[]string{"-server", "192.0.2.53", "-transport", "x", "-timeout", "0s", "x.test."}, `-transport must be udp, dot or doh, got "x"`},
+	} {
+		code, _, stderr := runWith(t, nil, vectorClock, c.args...)
+		if code != exitUsage || !strings.Contains(stderr, "dnsview: "+c.want+"\n") {
+			t.Errorf("%v: exit %d, stderr %q", c.args, code, stderr)
+		}
+	}
 }
 
 func TestParseArgs_CutDiscovery(t *testing.T) {
@@ -401,14 +481,17 @@ func TestRun_CutDiscoverySigner(t *testing.T) {
 
 func TestRun_UsageErrors(t *testing.T) {
 	cases := map[string][]string{
-		"no server":       {"x.test."},
-		"no name":         {"-server", "192.0.2.53"},
-		"unknown type":    {"-server", "192.0.2.53", "-type", "NOSUCHTYPE", "x.test."},
-		"zero timeout":    {"-server", "192.0.2.53", "-timeout", "0s", "x.test."},
-		"missing anchors": {"-server", "192.0.2.53", "-anchors", filepath.Join(t.TempDir(), "none.json"), "x.test."},
-		"bad anchors":     {"-server", "192.0.2.53", "-anchors", filepath.Join(signedDir, "root.zone"), "x.test."},
-		"unknown flag":    {"-bogus"},
-		"bad cuts":        {"-server", "192.0.2.53", "-cut-discovery", "zone", "x.test."},
+		"no server":         {"x.test."},
+		"no name":           {"-server", "192.0.2.53"},
+		"unknown type":      {"-server", "192.0.2.53", "-type", "NOSUCHTYPE", "x.test."},
+		"zero timeout":      {"-server", "192.0.2.53", "-timeout", "0s", "x.test."},
+		"missing anchors":   {"-server", "192.0.2.53", "-anchors", filepath.Join(t.TempDir(), "none.json"), "x.test."},
+		"bad anchors":       {"-server", "192.0.2.53", "-anchors", filepath.Join(signedDir, "root.zone"), "x.test."},
+		"unknown flag":      {"-bogus"},
+		"bad cuts":          {"-server", "192.0.2.53", "-cut-discovery", "zone", "x.test."},
+		"unknown transport": {"-server", "192.0.2.53", "-transport", "tcp", "x.test."},
+		"doh without a URL": {"-server", "192.0.2.53", "-transport", "doh", "x.test."},
+		"doh over http":     {"-server", "http://192.0.2.53/dns-query", "-transport", "doh", "x.test."},
 	}
 	for name, args := range cases {
 		t.Run(name, func(t *testing.T) {
