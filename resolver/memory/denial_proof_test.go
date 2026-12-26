@@ -237,6 +237,72 @@ func TestDenialProof_ParentDoesNotDenyBelowTheCut(t *testing.T) {
 	}
 }
 
+// TestDenialProof_OptOutNeedsClosestEncloser: an Opt-Out NSEC3 shows a
+// possible unsigned delegation only at the next closer name of a closest
+// encloser that is itself proven (RFC 5155 §8.6, §8.9). Names below a
+// signed delegation, or below a DNAME, are not made Insecure by a record
+// of the parent that happens to cover their hash. The answer is unsigned
+// data; every denial record of test. comes with the DS answers, with the
+// answer, or with both.
+func TestDenialProof_OptOutNeedsClosestEncloser(t *testing.T) {
+	z := buildDenialZones(t, &signer.NSEC3Options{OptOut: true})
+	for _, qname := range []string{"www.child.test.", "a.b.child.test.", "www.s.deep.test.", "www.d.test."} {
+		forged := []*zone.ResourceRecord{{Label: qname, TTL: 60, Class: 1, Type: types.TypeA, Value: "203.0.113.66"}}
+		for what, r := range map[string]scripted{
+			"with the DS answers": {records: forged, dsRecords: z.denials()},
+			"with the answer":     {records: joined(forged, z.denials())},
+			"with both":           {records: joined(forged, z.denials()), dsRecords: z.denials()},
+			"without an answer":   {records: z.denials(), dsRecords: z.denials()},
+		} {
+			r.a, r.name, r.qtype, r.noDS = z.auth, qname, types.TypeA, true
+			for _, m := range containModes {
+				if got := outcome(z.validate(t, r, m.mode, qname, types.TypeA)); !isRejected(got) {
+					t.Errorf("%s %s %s: %s", m.name, qname, what, got)
+				}
+			}
+		}
+	}
+}
+
+// TestDenialProof_OptOutSpanIsInsecure: when the NSEC3 that covers the
+// next closer name has the Opt-Out flag, an unsigned delegation may be
+// there, so neither a wildcard answer nor a denial is Secure (RFC 5155
+// §9.2), also when the DS answers do not carry the NSEC3.
+func TestDenialProof_OptOutSpanIsInsecure(t *testing.T) {
+	z := buildDenialZones(t, &signer.NSEC3Options{OptOut: true})
+	wild := func(as string) []*zone.ResourceRecord {
+		rrset, sigs := z.relabelledN(t, "*.w.test.", types.TypeA, as, 1)
+		return joined(rrset, sigs, z.denials())
+	}
+	alias, sigs := z.relabelledN(t, "*.wc.test.", types.TypeCNAME, "q.wc.test.", 1)
+	cases := []struct {
+		what, qname string
+		qtype       uint16
+		records     []*zone.ResourceRecord
+		at          string
+	}{
+		{"wildcard at an unsigned delegation", "u.w.test.", types.TypeA, wild("u.w.test."), "u.w.test."},
+		{"wildcard below an unsigned delegation", "a.u.w.test.", types.TypeA, wild("a.u.w.test."), "u.w.test."},
+		{"wildcard at a name that does not exist", "q.w.test.", types.TypeA, wild("q.w.test."), "q.w.test."},
+		{"wildcard CNAME", "q.wc.test.", types.TypeA, joined(alias, sigs, z.denials()), "q.wc.test."},
+		{"NXDOMAIN at an unsigned delegation", "u.test.", types.TypeA, z.denials(), "u.test."},
+		{"NXDOMAIN below an unsigned delegation", "a.v.vent.test.", types.TypeA, z.denials(), "vent.test."},
+		{"wildcard NODATA at an unsigned delegation", "u.w.test.", types.TypeMX, z.denials(), "u.w.test."},
+	}
+	for _, m := range containModes {
+		for _, tc := range cases {
+			r := scripted{a: z.auth, name: tc.qname, qtype: tc.qtype, records: tc.records, noDS: true}
+			res := z.validate(t, r, m.mode, tc.qname, tc.qtype)
+			if got, want := outcome(res), "insecure opt-out "+tc.at; got != want {
+				t.Errorf("%s %s: %s, want %s", m.name, tc.what, got, want)
+			}
+			if res.Answer != nil || res.Wildcard != nil || len(res.Aliases) != 0 {
+				t.Errorf("%s %s: an answer comes with the Insecure result", m.name, tc.what)
+			}
+		}
+	}
+}
+
 // onceDS answers the first DS query for name from the authority and later
 // ones with the DS denial that name's own zone would give.
 type onceDS struct {

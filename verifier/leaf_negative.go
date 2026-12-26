@@ -27,14 +27,14 @@ import (
 // by an RRSIG whose signer is zoneName ([verifiesIn]); a candidate whose
 // signature does not verify is silently skipped, never reported as an
 // error.
-func (v *Verifier) proveNoData(z *dnssec.Zone, zoneName, qname string, qtype uint16) (bool, string) {
+//
+// span is set when the proof rests on an Opt-Out NSEC3: the denial is
+// then Insecure, not Secure.
+func (v *Verifier) proveNoData(z *dnssec.Zone, zoneName, qname string, qtype uint16) (proven bool, reason string, span *optOutSpan) {
 	if proven, why := v.proveNoDataWithNSEC(z, zoneName, qname, qtype); proven {
-		return true, why
+		return true, why, nil
 	}
-	if proven, why := v.proveNoDataWithNSEC3(z, zoneName, qname, qtype); proven {
-		return true, why
-	}
-	return false, ""
+	return v.proveNoDataWithNSEC3(z, zoneName, qname, qtype)
 }
 
 // proveNXDomain attempts to prove qname has no records of any type
@@ -48,15 +48,12 @@ func (v *Verifier) proveNoData(z *dnssec.Zone, zoneName, qname string, qtype uin
 //
 // Without the wildcard proof, an attacker controlling a zone with a
 // wildcard could lie about NXDOMAIN by suppressing the wildcard
-// answer.
-func (v *Verifier) proveNXDomain(z *dnssec.Zone, zoneName, qname string) (bool, string) {
+// answer. span is as for [Verifier.proveNoData].
+func (v *Verifier) proveNXDomain(z *dnssec.Zone, zoneName, qname string) (proven bool, reason string, span *optOutSpan) {
 	if proven, why := v.proveNXDomainWithNSEC(z, zoneName, qname); proven {
-		return true, why
+		return true, why, nil
 	}
-	if proven, why := v.proveNXDomainWithNSEC3(z, zoneName, qname); proven {
-		return true, why
-	}
-	return false, ""
+	return v.proveNXDomainWithNSEC3(z, zoneName, qname)
 }
 
 // --- NSEC ---------------------------------------------------------------
@@ -162,7 +159,7 @@ func closestEncloserNSEC(qname, owner, next string) string {
 
 // --- NSEC3 --------------------------------------------------------------
 
-func (v *Verifier) proveNoDataWithNSEC3(z *dnssec.Zone, zoneName, qname string, qtype uint16) (bool, string) {
+func (v *Verifier) proveNoDataWithNSEC3(z *dnssec.Zone, zoneName, qname string, qtype uint16) (bool, string, *optOutSpan) {
 	candidates := nsec3Handlers(z)
 	for _, c := range candidates {
 		target, err := dnssec.ComputeNSEC3Hash(qname, c.h.HashAlgorithm, c.h.Iterations, c.h.Salt)
@@ -175,14 +172,14 @@ func (v *Verifier) proveNoDataWithNSEC3(z *dnssec.Zone, zoneName, qname string, 
 		if !c.deniesType(zoneName, qname, qtype) || !verifiesIn(z, zoneName, c.owner, types.TypeNSEC3) {
 			continue
 		}
-		return true, fmt.Sprintf("NSEC3 at %s asserts qname exists without %s", c.owner, qtypeMnemonic(qtype))
+		return true, fmt.Sprintf("NSEC3 at %s asserts qname exists without %s", c.owner, qtypeMnemonic(qtype)), nil
 	}
 
 	// Wildcard NODATA (RFC 5155 §8.7): closest-encloser proof plus an
 	// NSEC3 matching *.<ce> whose bitmap lacks qtype.
 	proof, ok := v.closestEncloserProofNSEC3(z, zoneName, candidates, qname)
 	if !ok {
-		return false, ""
+		return false, "", nil
 	}
 	wildcard := wildcardAt(proof.ce)
 	for _, c := range candidates {
@@ -190,34 +187,35 @@ func (v *Verifier) proveNoDataWithNSEC3(z *dnssec.Zone, zoneName, qname string, 
 			continue
 		}
 		return true, fmt.Sprintf("%s; NSEC3 at %s asserts wildcard %s exists without %s",
-			proof, c.owner, wildcard, qtypeMnemonic(qtype))
+			proof, c.owner, wildcard, qtypeMnemonic(qtype)), proof.span
 	}
-	return false, ""
+	return false, "", nil
 }
 
 // proveNXDomainWithNSEC3 implements the three-NSEC3 closest-encloser
 // proof of RFC 5155 §8.4: closest-encloser match, next-closer cover,
 // and wildcard cover.
-func (v *Verifier) proveNXDomainWithNSEC3(z *dnssec.Zone, zoneName, qname string) (bool, string) {
+func (v *Verifier) proveNXDomainWithNSEC3(z *dnssec.Zone, zoneName, qname string) (bool, string, *optOutSpan) {
 	candidates := nsec3Handlers(z)
 	proof, ok := v.closestEncloserProofNSEC3(z, zoneName, candidates, qname)
 	if !ok {
-		return false, ""
+		return false, "", nil
 	}
 
 	// wildcard: "*." + ce. Must be covered by some NSEC3.
 	wildcard := wildcardAt(proof.ce)
-	wcProven, wcRec := v.findCoveringNSEC3(z, zoneName, candidates, wildcard)
-	if !wcProven {
-		return false, ""
+	denial := v.findCoveringNSEC3(z, zoneName, candidates, wildcard)
+	if denial == nil {
+		return false, "", nil
 	}
-	return true, fmt.Sprintf("%s; %s covers wildcard %s", proof, wcRec, wildcard)
+	return true, fmt.Sprintf("%s; %s covers wildcard %s", proof, denial.owner, wildcard), proof.span
 }
 
 // nsec3CEProof is a verified RFC 5155 §8.3 closest-encloser proof.
 type nsec3CEProof struct {
-	ce, ceOwner string // closest encloser and the NSEC3 matching it
-	nc, ncOwner string // next closer name and the NSEC3 covering it
+	ce, ceOwner string      // closest encloser and the NSEC3 matching it
+	nc, ncOwner string      // next closer name and the NSEC3 covering it
+	span        *optOutSpan // set when that NSEC3 has the Opt-Out flag
 }
 
 func (p nsec3CEProof) String() string {
@@ -255,11 +253,12 @@ func (v *Verifier) closestEncloserProofNSEC3(z *dnssec.Zone, zoneName string, ca
 	if proof.nc == "" {
 		return proof, false
 	}
-	covered, owner := v.findCoveringNSEC3(z, zoneName, candidates, proof.nc)
-	if !covered {
+	cover := v.findCoveringNSEC3(z, zoneName, candidates, proof.nc)
+	if cover == nil {
 		return proof, false
 	}
-	proof.ncOwner = owner
+	proof.ncOwner = cover.owner
+	proof.span = cover.optOutSpan(proof.nc)
 	return proof, true
 }
 
@@ -274,20 +273,26 @@ func (v *Verifier) nsec3Matches(z *dnssec.Zone, zoneName string, c nsec3Candidat
 	return verifiesIn(z, zoneName, c.owner, types.TypeNSEC3)
 }
 
-// findCoveringNSEC3 returns (true, ownerName) if any NSEC3 in cands
-// has a range covering H(target) and verifies under the keys of z, the
-// zone named zoneName.
-func (v *Verifier) findCoveringNSEC3(z *dnssec.Zone, zoneName string, cands []nsec3Candidate, target string) (bool, string) {
-	for _, c := range cands {
+// findCoveringNSEC3 returns the NSEC3 in cands that has a range covering
+// H(target) and verifies under the keys of z, the zone named zoneName, or
+// nil. One without the Opt-Out flag, which proves target absent, goes
+// before one with it.
+func (v *Verifier) findCoveringNSEC3(z *dnssec.Zone, zoneName string, cands []nsec3Candidate, target string) *nsec3Candidate {
+	var optOut *nsec3Candidate
+	for i := range cands {
+		c := &cands[i]
 		h, err := dnssec.ComputeNSEC3Hash(target, c.h.HashAlgorithm, c.h.Iterations, c.h.Salt)
-		if err != nil {
+		if err != nil || !c.h.CoversHash(c.ownerHash, h) || !verifiesIn(z, zoneName, c.owner, types.TypeNSEC3) {
 			continue
 		}
-		if c.h.CoversHash(c.ownerHash, h) && verifiesIn(z, zoneName, c.owner, types.TypeNSEC3) {
-			return true, c.owner
+		if !c.h.HasOptOut() {
+			return c
+		}
+		if optOut == nil {
+			optOut = c
 		}
 	}
-	return false, ""
+	return optOut
 }
 
 // --- name helpers -------------------------------------------------------

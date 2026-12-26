@@ -13,10 +13,10 @@ const (
 	// CodeNoDS: Insecure delegation whose DS is proven absent by an NSEC,
 	// or by an NSEC3 matching the child's name → [ErrNoDS].
 	CodeNoDS = "no-ds"
-	// CodeOptOut: Insecure delegation inferred from an NSEC3 with the
-	// Opt-Out flag covering the child's name (RFC 5155 §6, §9.2). It
-	// proves only that no signed delegation exists there, not that the
-	// DS is absent (UF-019) → [ErrNoDS].
+	// CodeOptOut: Insecure delegation inferred from a closest encloser
+	// proof whose next closer name is covered by an NSEC3 with the Opt-Out
+	// flag (RFC 5155 §6, §9.2). It proves only that no signed delegation
+	// exists there, not that the DS is absent (UF-019) → [ErrNoDS].
 	CodeOptOut = "opt-out"
 	// CodeDSUnsupported: Insecure delegation whose DS RRset holds no DS
 	// of an implemented algorithm and digest type (RFC 4035 §5.2,

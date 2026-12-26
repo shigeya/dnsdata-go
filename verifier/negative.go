@@ -65,8 +65,10 @@ func (v *Verifier) proveNoDSWithNSEC(parent *dnssec.Zone, parentName, childName 
 //
 //   - A matching NSEC3 whose owner-hash equals H(childName) and whose
 //     bitmap has the no-DS shape; or
-//   - A covering NSEC3 whose range covers H(childName) AND has the
-//     opt-out flag set (RFC 5155 §6).
+//   - A closest encloser proof for childName in which the NSEC3 covering
+//     the next closer name has the opt-out flag set (RFC 5155 §8.6,
+//     §8.9). An NSEC3 that covers H(childName) is no proof by itself:
+//     childName may be below a signed delegation.
 //
 // The first NSEC3PARAM in parent supplies the hash parameters. If no
 // NSEC3PARAM is present, every NSEC3 in parent is tried with its own
@@ -95,21 +97,33 @@ func (v *Verifier) proveNoDSWithNSEC3(parent *dnssec.Zone, parentName, childName
 		return CodeNoDS, fmt.Sprintf("NSEC3 at %s (matching hash) asserts NS without DS", c.owner)
 	}
 
-	// Covering denial with opt-out.
-	for _, c := range candidates {
-		if !c.h.HasOptOut() {
-			continue
-		}
-		target, err := dnssec.ComputeNSEC3Hash(childName, c.h.HashAlgorithm, c.h.Iterations, c.h.Salt)
-		if err != nil {
-			continue
-		}
-		if !c.h.CoversHash(c.ownerHash, target) || !verifiesIn(parent, parentName, c.owner, types.TypeNSEC3) {
-			continue
-		}
-		return CodeOptOut, fmt.Sprintf("NSEC3 at %s opt-out covers hash of %s", c.owner, childName)
+	// Next closer name in an opt-out span.
+	if proof, ok := v.closestEncloserProofNSEC3(parent, parentName, candidates, childName); ok && proof.span != nil {
+		return CodeOptOut, proof.span.reason()
 	}
 	return "", ""
+}
+
+// optOutSpan is an Opt-Out NSEC3 covering the next closer name of a
+// proof. An unsigned delegation may be there, so what the proof is for
+// is not Secure (RFC 5155 §6, §9.2).
+type optOutSpan struct {
+	owner      string // the NSEC3
+	nextCloser string // the name it covers
+}
+
+func (s *optOutSpan) reason() string {
+	return fmt.Sprintf("NSEC3 at %s opt-out covers hash of %s", s.owner, s.nextCloser)
+}
+
+// outcome is the Insecure hop outcome for a name in s.
+func (s *optOutSpan) outcome() *hopOutcome {
+	return &hopOutcome{
+		Verdict:        VerdictInsecure,
+		InsecureAt:     s.nextCloser,
+		InsecureReason: s.reason(),
+		ReasonCode:     CodeOptOut,
+	}
 }
 
 // typeBitmap is the type list of an NSEC or NSEC3 record.
@@ -198,9 +212,22 @@ func (c nsec3Candidate) deniesType(zoneName, name string, qtype uint16) bool {
 	return c.h.ProvesNoData(qtype) && deniesTypeAt(c.h, zoneName, name, qtype)
 }
 
+// optOutSpan returns the span c, known to cover H(nextCloser), stands
+// for when it has the Opt-Out flag, otherwise nil.
+func (c nsec3Candidate) optOutSpan(nextCloser string) *optOutSpan {
+	if !c.h.HasOptOut() {
+		return nil
+	}
+	return &optOutSpan{owner: c.owner, nextCloser: nextCloser}
+}
+
+// maxNSEC3Flags is the largest Flags value defined: Opt-Out alone.
+const maxNSEC3Flags = 1
+
 // nsec3Handlers walks z and returns every NSEC3 record with its
 // decoded owner-hash. Records whose owner cannot be base32hex-decoded
-// are silently skipped (they cannot participate in proofs anyway).
+// are silently skipped (they cannot participate in proofs anyway), and
+// so are those with an unknown flag (RFC 5155 §8.2).
 func nsec3Handlers(z *dnssec.Zone) []nsec3Candidate {
 	var out []nsec3Candidate
 	for _, rr := range z.AllRecords() {
@@ -208,7 +235,7 @@ func nsec3Handlers(z *dnssec.Zone) []nsec3Candidate {
 			continue
 		}
 		h, ok := z.Handler(rr).(*dnssec.NSEC3)
-		if !ok {
+		if !ok || h.Flags > maxNSEC3Flags {
 			continue
 		}
 		ownerHash, err := dnssec.OwnerHashFromName(rr.Label)

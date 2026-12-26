@@ -42,13 +42,13 @@ func (v *Verifier) tryCNAME(currentZone *dnssec.Zone, currentName, qname string,
 	if err != nil {
 		return nil, nil, err
 	}
-	v.addZoneSigs(result, currentName, check.sigs)
 	if !check.ok {
+		v.addZoneSigs(result, currentName, check.sigs)
 		return nil, bogusOutcome(currentName, fmt.Sprintf("RRSIG over %s/CNAME did not verify", qname), check.code), nil
 	}
-	wc, bogus := v.provenWildcard(currentZone, currentName, qname, types.TypeCNAME)
-	if bogus != nil {
-		return nil, bogus, nil
+	wc, failed := v.provenWildcard(currentZone, currentName, qname, types.TypeCNAME, check.sigs, result)
+	if failed != nil {
+		return nil, failed, nil
 	}
 
 	alias := &AliasStep{
@@ -89,13 +89,13 @@ func (v *Verifier) tryDNAME(currentZone *dnssec.Zone, currentName, qname string,
 		if err != nil {
 			return nil, nil, err
 		}
-		v.addZoneSigs(result, currentName, check.sigs)
 		if !check.ok {
+			v.addZoneSigs(result, currentName, check.sigs)
 			return nil, bogusOutcome(currentName, fmt.Sprintf("RRSIG over %s/DNAME did not verify", anc), check.code), nil
 		}
-		wc, bogus := v.provenWildcard(currentZone, currentName, anc, types.TypeDNAME)
-		if bogus != nil {
-			return nil, bogus, nil
+		wc, failed := v.provenWildcard(currentZone, currentName, anc, types.TypeDNAME, check.sigs, result)
+		if failed != nil {
+			return nil, failed, nil
 		}
 
 		synth := synthesiseDNAMETarget(qname, anc, target)

@@ -10,15 +10,27 @@ import (
 // provenWildcard checks the verified (owner, rrtype) rrset of z, the
 // zone named zoneName, for wildcard synthesis. It returns (nil, nil) for
 // an rrset that was not synthesised, the proven [WildcardInfo] for one
-// that was, and a Bogus outcome ([CodeWildcardProofMissing]) when the
-// next-closer name is not proven absent (RFC 4035 §5.3.4). The terminal
-// answer and each alias hop go through it.
-func (v *Verifier) provenWildcard(z *dnssec.Zone, zoneName, owner string, rrtype uint16) (*WildcardInfo, *hopOutcome) {
+// that was, a Bogus outcome ([CodeWildcardProofMissing]) when the
+// next-closer name is not proven absent (RFC 4035 §5.3.4), and an
+// Insecure one ([CodeOptOut]) when it is in an Opt-Out span (RFC 5155
+// §9.2). The terminal answer and each alias hop go through it.
+//
+// sigs, the checks made of the rrset, go to the zone's step of
+// result.Chain, except when the outcome is Insecure: as at a delegation,
+// the chain ends above the data that was not authenticated.
+func (v *Verifier) provenWildcard(z *dnssec.Zone, zoneName, owner string, rrtype uint16, sigs []SigCheck, result *Result) (*WildcardInfo, *hopOutcome) {
 	wc := detectWildcard(z, zoneName, owner, rrtype)
+	proven, reason := false, ""
+	if wc != nil {
+		var span *optOutSpan
+		if proven, reason, span = v.proveQnameNonExistence(z, zoneName, wc.NextCloser); span != nil {
+			return nil, span.outcome()
+		}
+	}
+	v.addZoneSigs(result, zoneName, sigs)
 	if wc == nil {
 		return nil, nil
 	}
-	proven, reason := v.proveQnameNonExistence(z, zoneName, wc.NextCloser)
 	if !proven {
 		return nil, bogusOutcome(zoneName,
 			fmt.Sprintf("wildcard synthesis at %s lacks non-existence proof for %s", wc.Source, wc.NextCloser),
@@ -88,20 +100,21 @@ func signedLabels(owner string) int {
 //     below it: one that is shows nextCloser to be an empty non-terminal,
 //     a name that exists (RFC 4592 §2.2.2).
 //   - An NSEC3 whose range covers H(nextCloser); an empty non-terminal
-//     has an NSEC3 of its own (RFC 5155 §7.1).
+//     has an NSEC3 of its own (RFC 5155 §7.1). With the Opt-Out flag it
+//     does not rule out an unsigned delegation there, and span is set.
 //
-// Returns (true, reason) on success, (false, "") otherwise.
-func (v *Verifier) proveQnameNonExistence(z *dnssec.Zone, zoneName, nextCloser string) (bool, string) {
+// Returns (true, reason, span) on success, (false, "", nil) otherwise.
+func (v *Verifier) proveQnameNonExistence(z *dnssec.Zone, zoneName, nextCloser string) (proven bool, reason string, span *optOutSpan) {
 	// NSEC first.
 	for _, c := range nsecHandlers(z, nextCloser) {
 		if c.covers(zoneName, nextCloser) && !isStrictSubdomain(c.nsec.NextDomain, nextCloser) &&
 			verifiesIn(z, zoneName, c.owner, types.TypeNSEC) {
-			return true, fmt.Sprintf("NSEC at %s covers next-closer %s", c.owner, nextCloser)
+			return true, fmt.Sprintf("NSEC at %s covers next-closer %s", c.owner, nextCloser), nil
 		}
 	}
 	// NSEC3.
-	if found, owner := v.findCoveringNSEC3(z, zoneName, nsec3Handlers(z), nextCloser); found {
-		return true, fmt.Sprintf("NSEC3 at %s covers hash of next-closer %s", owner, nextCloser)
+	if c := v.findCoveringNSEC3(z, zoneName, nsec3Handlers(z), nextCloser); c != nil {
+		return true, fmt.Sprintf("NSEC3 at %s covers hash of next-closer %s", c.owner, nextCloser), c.optOutSpan(nextCloser)
 	}
-	return false, ""
+	return false, "", nil
 }

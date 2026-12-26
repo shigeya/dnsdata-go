@@ -255,22 +255,22 @@ func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, cu
 		if err != nil {
 			return nil, err
 		}
-		v.addZoneSigs(result, currentName, check.sigs)
 		if !check.ok {
+			v.addZoneSigs(result, currentName, check.sigs)
 			return bogusOutcome(currentName,
 				fmt.Sprintf("RRSIG over %s/%s did not verify", qname, qtypeMnemonic(qtype)), check.code), nil
-		}
-		answer, err := buildAnswer(currentZone, currentName, qname, qtype)
-		if err != nil {
-			return nil, err
 		}
 		// Verified. If the covering RRSIG's Labels field indicates
 		// wildcard synthesis, RFC 4035 §5.3.4 also requires a proof
 		// that the next-closer name does not exist — otherwise the
 		// wildcard rrset could be replayed at any non-existent name.
-		wc, bogus := v.provenWildcard(currentZone, currentName, qname, qtype)
-		if bogus != nil {
-			return bogus, nil
+		wc, failed := v.provenWildcard(currentZone, currentName, qname, qtype, check.sigs, result)
+		if failed != nil {
+			return failed, nil
+		}
+		answer, err := buildAnswer(currentZone, currentName, qname, qtype)
+		if err != nil {
+			return nil, err
 		}
 		return &hopOutcome{Verdict: VerdictSecure, Wildcard: wc, Answer: answer}, nil
 	}
@@ -293,15 +293,20 @@ func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, cu
 		return hop, nil
 	}
 
-	// No alias — fall back to negative-existence proofs.
-	if proven, reason := v.proveNoData(currentZone, currentName, qname, qtype); proven {
+	// No alias — fall back to negative-existence proofs. One that rests
+	// on an Opt-Out span is Insecure (RFC 5155 §9.2).
+	if proven, reason, span := v.proveNoData(currentZone, currentName, qname, qtype); span != nil {
+		return span.outcome(), nil
+	} else if proven {
 		return &hopOutcome{
 			Verdict:        VerdictSecureNoData,
 			NegativeReason: reason,
 			NegativeSOA:    negativeSOA(currentZone, currentName),
 		}, nil
 	}
-	if proven, reason := v.proveNXDomain(currentZone, currentName, qname); proven {
+	if proven, reason, span := v.proveNXDomain(currentZone, currentName, qname); span != nil {
+		return span.outcome(), nil
+	} else if proven {
 		return &hopOutcome{
 			Verdict:        VerdictSecureNXDomain,
 			NegativeReason: reason,

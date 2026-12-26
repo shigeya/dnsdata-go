@@ -120,8 +120,50 @@ func TestValidate_Insecure_NoDS_NSEC3Proof(t *testing.T) {
 
 // TestValidate_Insecure_NoDS_NSEC3_OptOut covers the looser NSEC3
 // proof: example.com. is in a range covered by an opt-out NSEC3, not
-// matched by one. RFC 5155 §6 considers this a valid no-DS proof.
+// matched by one. With the NSEC3 matching the closest encloser com.,
+// RFC 5155 §8.9 considers this a valid no-DS proof; without it, or with
+// an unknown flag (§8.2), it is none.
 func TestValidate_Insecure_NoDS_NSEC3_OptOut(t *testing.T) {
+	for _, tc := range []struct {
+		name         string
+		flags        string
+		withEncloser bool
+		wantInsecure bool
+	}{
+		{"closest encloser proof", "1", true, true},
+		{"covering record alone", "1", false, false},
+		{"unknown flag", "3", true, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := validateOptOutDelegation(t, tc.flags, tc.withEncloser)
+			if !tc.wantInsecure {
+				if res.Verdict != verifier.VerdictIndeterminate {
+					t.Errorf("Verdict = %s, want indeterminate", res.Verdict)
+				}
+				return
+			}
+			if res.Verdict != verifier.VerdictInsecure {
+				t.Errorf("Verdict = %s, want insecure (BogusAt=%q reason=%q)", res.Verdict, res.BogusAt, res.BogusReason)
+			}
+			if !strings.Contains(res.InsecureReason, "opt-out") {
+				t.Errorf("InsecureReason = %q, want it to mention opt-out", res.InsecureReason)
+			}
+			// UF-019: an Opt-Out span has its own code, under the same sentinel.
+			if res.ReasonCode != verifier.CodeOptOut {
+				t.Errorf("ReasonCode = %q, want %q", res.ReasonCode, verifier.CodeOptOut)
+			}
+			if !errors.Is(res.Err(), verifier.ErrNoDS) {
+				t.Errorf("Err() = %v, want it to wrap ErrNoDS", res.Err())
+			}
+		})
+	}
+}
+
+// validateOptOutDelegation validates www.example.com. A, where com.
+// answers the DS query for example.com. with an NSEC3 with the given Flags
+// field covering it and, withEncloser, the one matching com.
+func validateOptOutDelegation(t *testing.T, flags string, withEncloser bool) *verifier.Result {
+	t.Helper()
 	inception := time.Now().Add(-1 * time.Hour).Unix()
 	expire := time.Now().Add(24 * time.Hour).Unix()
 
@@ -148,14 +190,27 @@ func TestValidate_Insecure_NoDS_NSEC3_OptOut(t *testing.T) {
 	}
 	next[0]++
 	ownerName := base32hexEncode(owner) + ".com."
-	nsec3RData := joinSpace("1", "1", "0", "-", base32hexEncode(next), "NS", "RRSIG", "NSEC3")
+	nsec3RData := joinSpace("1", flags, "0", "-", base32hexEncode(next), "NS", "RRSIG", "NSEC3")
 	com.addSignedRR(t, ownerName, 3600, types.TypeNSEC3, nsec3RData, inception, expire)
+	proof := nsec3Proof(com.z, ownerName)
+	if withEncloser {
+		apex, err := dnssec.ComputeNSEC3Hash("com.", 1, iterations, salt)
+		if err != nil {
+			t.Fatalf("ComputeNSEC3Hash: %v", err)
+		}
+		apexNext := append([]byte(nil), apex...)
+		apexNext[len(apexNext)-1]++
+		apexName := base32hexEncode(apex) + ".com."
+		com.addSignedRR(t, apexName, 3600, types.TypeNSEC3,
+			joinSpace("1", flags, "0", "-", base32hexEncode(apexNext), "NS", "SOA", "RRSIG", "DNSKEY", "NSEC3PARAM"), inception, expire)
+		proof = append(proof, nsec3Proof(com.z, apexName)...)
+	}
 
 	resp := map[lookupKey][]*zone.ResourceRecord{
 		{".", types.TypeDNSKEY}:            rrsetWithSigs(root.z, ".", types.TypeDNSKEY),
 		{"com.", types.TypeDS}:             rrsetWithSigs(root.z, "com.", types.TypeDS),
 		{"com.", types.TypeDNSKEY}:         rrsetWithSigs(com.z, "com.", types.TypeDNSKEY),
-		{"example.com.", types.TypeDS}:     nsec3Proof(com.z, ownerName),
+		{"example.com.", types.TypeDS}:     proof,
 		{"example.com.", types.TypeDNSKEY}: nil,
 	}
 	resolver := &mockResolver{responses: resp}
@@ -167,19 +222,7 @@ func TestValidate_Insecure_NoDS_NSEC3_OptOut(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Validate: %v", err)
 	}
-	if res.Verdict != verifier.VerdictInsecure {
-		t.Errorf("Verdict = %s, want insecure (BogusAt=%q reason=%q)", res.Verdict, res.BogusAt, res.BogusReason)
-	}
-	if !strings.Contains(res.InsecureReason, "opt-out") {
-		t.Errorf("InsecureReason = %q, want it to mention opt-out", res.InsecureReason)
-	}
-	// UF-019: an Opt-Out span has its own code, under the same sentinel.
-	if res.ReasonCode != verifier.CodeOptOut {
-		t.Errorf("ReasonCode = %q, want %q", res.ReasonCode, verifier.CodeOptOut)
-	}
-	if !errors.Is(res.Err(), verifier.ErrNoDS) {
-		t.Errorf("Err() = %v, want it to wrap ErrNoDS", res.Err())
-	}
+	return res
 }
 
 // TestValidate_Bogus_NoDS_BogusBitmap ensures that a parent which
