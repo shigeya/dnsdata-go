@@ -18,7 +18,7 @@ func (v *Verifier) provenWildcard(z *dnssec.Zone, zoneName, owner string, rrtype
 	if wc == nil {
 		return nil, nil
 	}
-	proven, reason := v.proveQnameNonExistence(z, wc.NextCloser)
+	proven, reason := v.proveQnameNonExistence(z, zoneName, wc.NextCloser)
 	if !proven {
 		return nil, bogusOutcome(zoneName,
 			fmt.Sprintf("wildcard synthesis at %s lacks non-existence proof for %s", wc.Source, wc.NextCloser),
@@ -64,39 +64,23 @@ func detectWildcard(z *dnssec.Zone, qname string, qtype uint16) *WildcardInfo {
 // could replay the wildcard rrset for a name that actually has its
 // own rrset.
 //
-// Two proof shapes are accepted:
+// Two proof shapes are accepted, each signed under the keys of z, the
+// zone named zoneName, by an RRSIG whose signer is zoneName:
 //
-//   - An NSEC whose range covers nextCloser, signed under z's keys.
-//   - An NSEC3 whose range covers H(nextCloser), signed under z's keys.
+//   - An NSEC whose range covers nextCloser.
+//   - An NSEC3 whose range covers H(nextCloser).
 //
 // Returns (true, reason) on success, (false, "") otherwise.
-func (v *Verifier) proveQnameNonExistence(z *dnssec.Zone, nextCloser string) (bool, string) {
+func (v *Verifier) proveQnameNonExistence(z *dnssec.Zone, zoneName, nextCloser string) (bool, string) {
 	// NSEC first.
 	for _, c := range nsecHandlers(z, nextCloser) {
-		if !c.nsec.CoversName(c.owner, nextCloser) {
-			continue
+		if c.nsec.CoversName(c.owner, nextCloser) && verifiesIn(z, zoneName, c.owner, types.TypeNSEC) {
+			return true, fmt.Sprintf("NSEC at %s covers next-closer %s", c.owner, nextCloser)
 		}
-		ok, err := z.VerifyRRSet(c.owner, types.TypeNSEC, dnssec.KeyModeNone, "")
-		if err != nil || !ok {
-			continue
-		}
-		return true, fmt.Sprintf("NSEC at %s covers next-closer %s", c.owner, nextCloser)
 	}
 	// NSEC3.
-	candidates := nsec3Handlers(z)
-	for _, c := range candidates {
-		target, err := dnssec.ComputeNSEC3Hash(nextCloser, c.h.HashAlgorithm, c.h.Iterations, c.h.Salt)
-		if err != nil {
-			continue
-		}
-		if !c.h.CoversHash(c.ownerHash, target) {
-			continue
-		}
-		ok, err := z.VerifyRRSet(c.owner, types.TypeNSEC3, dnssec.KeyModeNone, "")
-		if err != nil || !ok {
-			continue
-		}
-		return true, fmt.Sprintf("NSEC3 at %s covers hash of next-closer %s", c.owner, nextCloser)
+	if found, owner := v.findCoveringNSEC3(z, zoneName, nsec3Handlers(z), nextCloser); found {
+		return true, fmt.Sprintf("NSEC3 at %s covers hash of next-closer %s", owner, nextCloser)
 	}
 	return false, ""
 }

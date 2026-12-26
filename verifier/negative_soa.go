@@ -32,8 +32,7 @@ func negativeSOA(z *dnssec.Zone, zoneName string) *NegativeSOA {
 	if !ok {
 		return nil
 	}
-	verified, err := z.VerifyRRSet(zoneName, types.TypeSOA, dnssec.KeyModeNone, "")
-	if err != nil || !verified {
+	if !verifiesIn(z, zoneName, zoneName, types.TypeSOA) {
 		return nil
 	}
 	ttl := minTTL(rrset)

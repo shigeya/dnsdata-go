@@ -107,7 +107,7 @@ func (v *Verifier) insecureBelow(zone *dnssec.Zone, zoneName, qname string, resu
 			below = dnssec.EqualCanonicalNames(name, zoneName)
 			continue
 		}
-		if d := v.noDSDescent(zone, name, result); d.status == descendInsecure {
+		if d := v.noDSDescent(zone, zoneName, name, result); d.status == descendInsecure {
 			return &hopOutcome{
 				Verdict:        VerdictInsecure,
 				InsecureAt:     name,

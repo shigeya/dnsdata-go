@@ -251,7 +251,7 @@ func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, cu
 		}
 	}
 	if added > 0 {
-		check, err := v.checkRRSet(currentZone, qname, qtype, dnssec.KeyModeNone, result)
+		check, err := v.checkRRSet(currentZone, currentName, qname, qtype, dnssec.KeyModeNone, result)
 		if err != nil {
 			return nil, err
 		}
@@ -260,7 +260,7 @@ func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, cu
 			return bogusOutcome(currentName,
 				fmt.Sprintf("RRSIG over %s/%s did not verify", qname, qtypeMnemonic(qtype)), check.code), nil
 		}
-		answer, err := buildAnswer(currentZone, qname, qtype)
+		answer, err := buildAnswer(currentZone, currentName, qname, qtype)
 		if err != nil {
 			return nil, err
 		}
@@ -294,14 +294,14 @@ func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, cu
 	}
 
 	// No alias — fall back to negative-existence proofs.
-	if proven, reason := v.proveNoData(currentZone, qname, qtype); proven {
+	if proven, reason := v.proveNoData(currentZone, currentName, qname, qtype); proven {
 		return &hopOutcome{
 			Verdict:        VerdictSecureNoData,
 			NegativeReason: reason,
 			NegativeSOA:    negativeSOA(currentZone, currentName),
 		}, nil
 	}
-	if proven, reason := v.proveNXDomain(currentZone, qname); proven {
+	if proven, reason := v.proveNXDomain(currentZone, currentName, qname); proven {
 		return &hopOutcome{
 			Verdict:        VerdictSecureNXDomain,
 			NegativeReason: reason,
@@ -375,11 +375,11 @@ func (v *Verifier) descendInto(ctx context.Context, parentZone *dnssec.Zone, par
 		return descent{status: descendBogus}, err
 	}
 	if dsCount == 0 {
-		return v.noDSDescent(parentZone, childName, result), nil
+		return v.noDSDescent(parentZone, parentName, childName, result), nil
 	}
 
 	// DS rrset must be signed by parent zone's keys.
-	dsCheck, err := v.checkRRSet(parentZone, childName, types.TypeDS, dnssec.KeyModeNone, result)
+	dsCheck, err := v.checkRRSet(parentZone, parentName, childName, types.TypeDS, dnssec.KeyModeNone, result)
 	if err != nil {
 		return descent{status: descendBogus}, err
 	}
@@ -415,7 +415,7 @@ func (v *Verifier) descendInto(ctx context.Context, parentZone *dnssec.Zone, par
 	}
 	trustKeys(d.zone, ksks)
 
-	dnskeyCheck, err := v.checkRRSet(d.zone, childName, types.TypeDNSKEY, dnssec.KeyModeKSK, result)
+	dnskeyCheck, err := v.checkRRSet(d.zone, childName, childName, types.TypeDNSKEY, dnssec.KeyModeKSK, result)
 	if err != nil {
 		return d, err
 	}
@@ -454,17 +454,17 @@ func signingKSK(ksks []*dnssec.DNSKey, sigs []SigCheck) *dnssec.DNSKey {
 	return ksks[0]
 }
 
-// noDSDescent classifies a childName for which parentZone returned no
-// DS: an Insecure delegation when a no-DS proof verifies, otherwise
-// not a zone cut.
-func (v *Verifier) noDSDescent(parentZone *dnssec.Zone, childName string, result *Result) descent {
+// noDSDescent classifies a childName for which parentZone, the zone
+// named parentName, returned no DS: an Insecure delegation when a no-DS
+// proof verifies, otherwise not a zone cut.
+func (v *Verifier) noDSDescent(parentZone *dnssec.Zone, parentName, childName string, result *Result) descent {
 	if belowDNAME(parentZone, childName) {
 		// A name below a DNAME is never a zone cut (RFC 6672 §2.4),
 		// and denial records for the DNAME owner say nothing about
 		// it (RFC 6840 §4.1). Leaf resolution follows the DNAME.
 		return descent{status: descendNoCut}
 	}
-	if code, reason := v.proveNoDS(parentZone, childName); code != "" {
+	if code, reason := v.proveNoDS(parentZone, parentName, childName); code != "" {
 		result.InsecureReason = reason
 		return descent{status: descendInsecure, code: code}
 	}
@@ -534,7 +534,7 @@ func (v *Verifier) validateRoot(ctx context.Context, result *Result) (*dnssec.Zo
 		return nil, nil
 	}
 	trustKeys(rootZone, rootKSKs)
-	check, err := v.checkRRSet(rootZone, ".", types.TypeDNSKEY, dnssec.KeyModeKSK, result)
+	check, err := v.checkRRSet(rootZone, ".", ".", types.TypeDNSKEY, dnssec.KeyModeKSK, result)
 	if err != nil {
 		return nil, err
 	}

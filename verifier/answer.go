@@ -8,9 +8,10 @@ import (
 	"github.com/shigeya/dnsdata-go/wire"
 )
 
-// buildAnswer describes the (qname, qtype) RRset of z, which has just
-// verified, with every RRSIG over it that verifies on its own.
-func buildAnswer(z *dnssec.Zone, qname string, qtype uint16) (*Answer, error) {
+// buildAnswer describes the (qname, qtype) RRset of z, the zone named
+// zoneName, which has just verified, with every RRSIG over it by
+// zoneName that verifies on its own.
+func buildAnswer(z *dnssec.Zone, zoneName, qname string, qtype uint16) (*Answer, error) {
 	rrset := z.FindRRSet(qname, qtype)
 	a := &Answer{Name: qname, Type: qtype, Records: make([]AnswerRecord, 0, len(rrset))}
 	for _, rr := range rrset {
@@ -27,7 +28,7 @@ func buildAnswer(z *dnssec.Zone, qname string, qtype uint16) (*Answer, error) {
 			RData: b.Clone()[2:], // drop RDLENGTH
 		})
 	}
-	for _, sig := range z.FindRRSIGs(qname, qtype, "") {
+	for _, sig := range z.FindRRSIGs(qname, qtype, zoneName) {
 		ok, err := z.VerifyRRSIG(qname, qtype, sig, dnssec.KeyModeNone)
 		if err != nil || !ok {
 			continue

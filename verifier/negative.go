@@ -22,30 +22,38 @@ import (
 // failures cause this individual candidate proof to be skipped, and an
 // empty code is the safe / conservative outcome ("we can't make any
 // Insecure claim, fall back to existing behaviour").
-func (v *Verifier) proveNoDS(parent *dnssec.Zone, childName string) (code, reason string) {
-	if proven, why := v.proveNoDSWithNSEC(parent, childName); proven {
+//
+// parentName is the name of parent, the signer the proof's RRSIGs must
+// name ([verifiesIn]).
+func (v *Verifier) proveNoDS(parent *dnssec.Zone, parentName, childName string) (code, reason string) {
+	if proven, why := v.proveNoDSWithNSEC(parent, parentName, childName); proven {
 		return CodeNoDS, why
 	}
-	if code, why := v.proveNoDSWithNSEC3(parent, childName); code != "" {
+	if code, why := v.proveNoDSWithNSEC3(parent, parentName, childName); code != "" {
 		return code, why
 	}
 	return "", "no NSEC/NSEC3 records prove no-DS for " + childName
 }
 
+// verifiesIn reports whether the (owner, rrtype) RRset of z, the zone
+// named zoneName, verifies under an RRSIG whose signer is zoneName
+// (RFC 4035 §5.3.1); a check that cannot be carried out counts as not
+// verified.
+func verifiesIn(z *dnssec.Zone, zoneName, owner string, rrtype uint16) bool {
+	ok, err := z.VerifyRRSet(owner, rrtype, dnssec.KeyModeNone, zoneName)
+	return err == nil && ok
+}
+
 // proveNoDSWithNSEC searches parent for a single NSEC RR whose owner
 // matches childName AND whose bitmap has the no-DS shape (NS without
 // DS or SOA). That NSEC must verify against the parent's keys.
-func (v *Verifier) proveNoDSWithNSEC(parent *dnssec.Zone, childName string) (bool, string) {
+func (v *Verifier) proveNoDSWithNSEC(parent *dnssec.Zone, parentName, childName string) (bool, string) {
 	candidates := nsecHandlers(parent, childName)
 	for _, c := range candidates {
 		if !c.nsec.MatchesName(c.owner, childName) {
 			continue
 		}
-		if !c.nsec.ProvesNoDS() {
-			continue
-		}
-		ok, err := parent.VerifyRRSet(c.owner, types.TypeNSEC, dnssec.KeyModeNone, "")
-		if err != nil || !ok {
+		if !c.nsec.ProvesNoDS() || !verifiesIn(parent, parentName, c.owner, types.TypeNSEC) {
 			continue
 		}
 		return true, fmt.Sprintf("NSEC at %s asserts NS without DS", c.owner)
@@ -66,7 +74,7 @@ func (v *Verifier) proveNoDSWithNSEC(parent *dnssec.Zone, childName string) (boo
 //
 // The code is [CodeNoDS] for a matching denial and [CodeOptOut] for an
 // Opt-Out span, empty when neither is proven.
-func (v *Verifier) proveNoDSWithNSEC3(parent *dnssec.Zone, childName string) (code, reason string) {
+func (v *Verifier) proveNoDSWithNSEC3(parent *dnssec.Zone, parentName, childName string) (code, reason string) {
 	candidates := nsec3Handlers(parent)
 	if len(candidates) == 0 {
 		return "", ""
@@ -81,11 +89,7 @@ func (v *Verifier) proveNoDSWithNSEC3(parent *dnssec.Zone, childName string) (co
 		if !bytesEqual(target, c.ownerHash) {
 			continue
 		}
-		if !c.h.ProvesNoDS() {
-			continue
-		}
-		ok, err := parent.VerifyRRSet(c.owner, types.TypeNSEC3, dnssec.KeyModeNone, "")
-		if err != nil || !ok {
+		if !c.h.ProvesNoDS() || !verifiesIn(parent, parentName, c.owner, types.TypeNSEC3) {
 			continue
 		}
 		return CodeNoDS, fmt.Sprintf("NSEC3 at %s (matching hash) asserts NS without DS", c.owner)
@@ -100,11 +104,7 @@ func (v *Verifier) proveNoDSWithNSEC3(parent *dnssec.Zone, childName string) (co
 		if err != nil {
 			continue
 		}
-		if !c.h.CoversHash(c.ownerHash, target) {
-			continue
-		}
-		ok, err := parent.VerifyRRSet(c.owner, types.TypeNSEC3, dnssec.KeyModeNone, "")
-		if err != nil || !ok {
+		if !c.h.CoversHash(c.ownerHash, target) || !verifiesIn(parent, parentName, c.owner, types.TypeNSEC3) {
 			continue
 		}
 		return CodeOptOut, fmt.Sprintf("NSEC3 at %s opt-out covers hash of %s", c.owner, childName)

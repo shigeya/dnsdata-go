@@ -38,7 +38,7 @@ func (v *Verifier) tryCNAME(currentZone *dnssec.Zone, currentName, qname string,
 		return nil, bogusOutcome(qname, "CNAME target is empty", CodeAliasTargetInvalid), nil
 	}
 
-	check, err := v.checkRRSet(currentZone, qname, types.TypeCNAME, dnssec.KeyModeNone, result)
+	check, err := v.checkRRSet(currentZone, currentName, qname, types.TypeCNAME, dnssec.KeyModeNone, result)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -85,7 +85,7 @@ func (v *Verifier) tryDNAME(currentZone *dnssec.Zone, currentName, qname string,
 			return nil, bogusOutcome(anc, "DNAME target is empty", CodeAliasTargetInvalid), nil
 		}
 
-		check, err := v.checkRRSet(currentZone, anc, types.TypeDNAME, dnssec.KeyModeNone, result)
+		check, err := v.checkRRSet(currentZone, currentName, anc, types.TypeDNAME, dnssec.KeyModeNone, result)
 		if err != nil {
 			return nil, nil, err
 		}

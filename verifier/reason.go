@@ -29,7 +29,9 @@ const (
 	CodeTrustAnchorMismatch = "trust-anchor-mismatch"
 	// CodeDSMismatch: no child DNSKEY matches a parent DS → [ErrDSMismatch].
 	CodeDSMismatch = "ds-mismatch"
-	// CodeNoRRSIG: an rrset that must be signed has no RRSIG → [ErrSigInvalid].
+	// CodeNoRRSIG: an rrset that must be signed has no RRSIG by the zone
+	// it was looked up in (an RRSIG by another signer is not checked)
+	// → [ErrSigInvalid].
 	CodeNoRRSIG = "no-rrsig"
 	// CodeNoMatchingKey: no DNSKEY matches the RRSIGs (signer, key tag)
 	// or the key is not authenticated → [ErrSigInvalid].
@@ -151,13 +153,16 @@ type rrsetCheck struct {
 	sigs []SigCheck // one per RRSIG examined
 }
 
-// checkRRSet verifies (name, rrtype) in z under mode with "any-valid"
-// semantics (RFC 4035 §5.3.3), keeping each RRSIG's outcome. When the
-// check cannot be carried out it returns an [ErrVerifier] error, as
-// [dnssec.Zone.VerifyRRSet] callers always have; if the cause is an
-// unsupported algorithm, result.ReasonCode records it.
-func (v *Verifier) checkRRSet(z *dnssec.Zone, name string, rrtype uint16, mode dnssec.KeyVerifyMode, result *Result) (rrsetCheck, error) {
-	results := z.CheckRRSet(name, rrtype, mode, "")
+// checkRRSet verifies (name, rrtype) in z, the zone named zoneName,
+// under mode with "any-valid" semantics (RFC 4035 §5.3.3), keeping each
+// RRSIG's outcome. Only the RRSIGs whose signer is zoneName are checked
+// (RFC 4035 §5.3.1): one by another signer is not listed, and an rrset
+// with no other is CodeNoRRSIG. When the check cannot be carried out it
+// returns an [ErrVerifier] error, as [dnssec.Zone.VerifyRRSet] callers
+// always have; if the cause is an unsupported algorithm,
+// result.ReasonCode records it.
+func (v *Verifier) checkRRSet(z *dnssec.Zone, zoneName, name string, rrtype uint16, mode dnssec.KeyVerifyMode, result *Result) (rrsetCheck, error) {
+	results := z.CheckRRSet(name, rrtype, mode, zoneName)
 	ok, err := dnssec.RRSetVerified(results)
 	c := rrsetCheck{ok: ok, sigs: sigChecks(name, results)}
 	if !ok {
