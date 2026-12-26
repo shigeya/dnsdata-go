@@ -337,6 +337,57 @@ func TestWildcardProof_OnlyVerifiedLabelsCount(t *testing.T) {
 	}
 }
 
+// TestWildcardProof_WildcardOwner: a name whose left-most label is an
+// asterisk. The Labels field does not count that label (RFC 4034 §3.1.3),
+// so the wildcard's own RRset is not a synthesised one; below another
+// name, the wildcard still needs its proof.
+func TestWildcardProof_WildcardOwner(t *testing.T) {
+	for _, kind := range denialKinds {
+		w := buildWildcardProof(t, kind.nsec3)
+		for _, m := range containModes {
+			res := w.validate(t, w.auth, m.mode, "*.test.", types.TypeA)
+			checkWildcard(t, kind.name+" "+m.name+" *.test. A", res, verifier.VerdictSecure, "", res.Wildcard)
+			res = w.validate(t, w.auth, m.mode, "*.wc.test.", types.TypeCNAME)
+			checkWildcard(t, kind.name+" "+m.name+" *.wc.test. CNAME", res, verifier.VerdictSecure, "", res.Wildcard)
+			if kind.optOut {
+				continue
+			}
+			res = w.validate(t, w.auth, m.mode, "*.b.test.", types.TypeA)
+			checkWildcard(t, kind.name+" "+m.name+" *.b.test. A", res, verifier.VerdictSecure, "*.test.", res.Wildcard)
+			for _, owner := range []string{"*.sub.test.", "*.ent.test."} {
+				rrset, sigs := w.relabelled(t, "*.test.", types.TypeA, owner)
+				r := scripted{a: w.auth, name: owner, qtype: types.TypeA, records: joined(rrset, sigs, w.denials()), noDS: true}
+				res = w.validate(t, r, m.mode, owner, types.TypeA)
+				checkWildcard(t, kind.name+" "+m.name+" "+owner+" A", res, verifier.VerdictBogus, "", res.Wildcard)
+			}
+		}
+	}
+}
+
+// TestWildcardProof_BelowTheRoot: a wildcard just below the root of a
+// private hierarchy, whose owner is "*.".
+func TestWildcardProof_BelowTheRoot(t *testing.T) {
+	rootK := fixedKey(t, ".", "root-ksk", signer.FlagsKSK)
+	for _, kind := range denialKinds[:2] {
+		root := signWith(t, readZone(t, `. 86400 SOA ns.host. hostmaster.host. 1 1800 900 604800 86400
+. 86400 NS ns.host.
+ns.host. 86400 A 192.0.2.1
+*. 86400 A 192.0.2.99
+`), ".", []*signer.Key{rootK}, signer.Options{Inception: inception, Expiration: expiration, NSEC3: kind.nsec3})
+		a, err := memory.New(memory.WithZone(".", root))
+		if err != nil {
+			t.Fatal(err)
+		}
+		w := wildcardProof{auth: a, tld: root, rootKSK: rootK}
+		for _, m := range containModes {
+			for qname, source := range map[string]string{"foo.": "*.", "a.foo.": "*.", "*.": "", "ns.host.": ""} {
+				res := w.validate(t, a, m.mode, qname, types.TypeA)
+				checkWildcard(t, kind.name+" "+m.name+" "+qname, res, verifier.VerdictSecure, source, res.Wildcard)
+			}
+		}
+	}
+}
+
 // checkWildcard compares a verdict and the wildcard source reported with
 // it ("" for none).
 func checkWildcard(t *testing.T, name string, res *verifier.Result, want verifier.Verdict, source string, wc *verifier.WildcardInfo) {

@@ -30,12 +30,13 @@ func (v *Verifier) provenWildcard(z *dnssec.Zone, zoneName, owner string, rrtype
 
 // detectWildcard reports whether the verified (qname, qtype) rrset of z,
 // the zone named zoneName, was produced by wildcard expansion, by
-// comparing the Labels field of its RRSIGs with qname's label count
-// (RFC 4034 §3.1.3, RFC 4035 §5.3.2). Only the RRSIGs by zoneName that
-// verify are used: the Labels field of any other is not authenticated.
+// comparing the Labels field of its RRSIGs with the one of an RRSIG made
+// at qname itself ([signedLabels], RFC 4035 §5.3.2). Only the RRSIGs by
+// zoneName that verify are used: the Labels field of any other is not
+// authenticated.
 //
-// Of several, the largest Labels field decides. One equal to qname's
-// label count signs the rrset at qname itself; otherwise a wildcard with
+// Of several, the largest Labels field decides. One equal to that of
+// qname signs the rrset at qname itself; otherwise a wildcard with
 // more labels exists only below a name that rules out one with fewer.
 //
 // Returns nil when no synthesis is detectable. Returns a populated
@@ -52,15 +53,26 @@ func detectWildcard(z *dnssec.Zone, zoneName, qname string, qtype uint16) *Wildc
 			labels = int(sig.Labels)
 		}
 	}
-	if labels < 0 || labels >= dnssec.LabelCount(qname) {
+	if labels < 0 || labels >= signedLabels(qname) {
 		return nil
 	}
 	closest := dnssec.LastNLabels(qname, labels)
 	return &WildcardInfo{
-		Source:          "*." + closest,
+		Source:          wildcardAt(closest),
 		ClosestEncloser: closest,
 		NextCloser:      dnssec.LastNLabels(qname, labels+1),
 	}
+}
+
+// signedLabels is the Labels field of an RRSIG made at owner itself: its
+// label count, without the root and without a leading asterisk label
+// (RFC 4034 §3.1.3).
+func signedLabels(owner string) int {
+	labels := canonLabelsTrim(owner)
+	if len(labels) > 0 && labels[0] == "*" {
+		return len(labels) - 1
+	}
+	return len(labels)
 }
 
 // proveQnameNonExistence proves that nextCloser does not exist as a
