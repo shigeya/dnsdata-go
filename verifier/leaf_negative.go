@@ -64,13 +64,13 @@ func (v *Verifier) proveNXDomain(z *dnssec.Zone, zoneName, qname string) (bool, 
 func (v *Verifier) proveNoDataWithNSEC(z *dnssec.Zone, zoneName, qname string, qtype uint16) (bool, string) {
 	candidates := nsecHandlers(z, qname)
 	if c := findNSEC(z, zoneName, candidates, func(c nsecCandidate) bool {
-		return c.nsec.MatchesName(c.owner, qname) && c.nsec.ProvesNoData(qtype)
+		return c.deniesType(zoneName, qname, qtype)
 	}); c != nil {
 		return true, fmt.Sprintf("NSEC at %s asserts qname exists without %s", c.owner, qtypeMnemonic(qtype))
 	}
 
 	covering := findNSEC(z, zoneName, candidates, func(c nsecCandidate) bool {
-		return c.nsec.CoversName(c.owner, qname)
+		return c.covers(zoneName, qname)
 	})
 	if covering == nil {
 		return false, ""
@@ -86,7 +86,7 @@ func (v *Verifier) proveNoDataWithNSEC(z *dnssec.Zone, zoneName, qname string, q
 	}
 	wildcard := wildcardAt(ce)
 	match := findNSEC(z, zoneName, candidates, func(c nsecCandidate) bool {
-		return c.nsec.MatchesName(c.owner, wildcard) && c.nsec.ProvesNoData(qtype)
+		return c.deniesType(zoneName, wildcard, qtype)
 	})
 	if match == nil {
 		return false, ""
@@ -107,7 +107,7 @@ func (v *Verifier) proveNXDomainWithNSEC(z *dnssec.Zone, zoneName, qname string)
 	candidates := nsecHandlers(z, qname)
 
 	covering := findNSEC(z, zoneName, candidates, func(c nsecCandidate) bool {
-		return c.nsec.CoversName(c.owner, qname)
+		return c.covers(zoneName, qname)
 	})
 	if covering == nil || isStrictSubdomain(covering.nsec.NextDomain, qname) {
 		return false, ""
@@ -122,7 +122,7 @@ func (v *Verifier) proveNXDomainWithNSEC(z *dnssec.Zone, zoneName, qname string)
 	wildcard := wildcardAt(ce)
 
 	denial := findNSEC(z, zoneName, candidates, func(c nsecCandidate) bool {
-		return c.nsec.CoversName(c.owner, wildcard)
+		return c.covers(zoneName, wildcard)
 	})
 	if denial == nil {
 		return false, ""
@@ -172,7 +172,7 @@ func (v *Verifier) proveNoDataWithNSEC3(z *dnssec.Zone, zoneName, qname string, 
 		if !bytesEqual(target, c.ownerHash) {
 			continue
 		}
-		if !c.h.ProvesNoData(qtype) || !verifiesIn(z, zoneName, c.owner, types.TypeNSEC3) {
+		if !c.deniesType(zoneName, qname, qtype) || !verifiesIn(z, zoneName, c.owner, types.TypeNSEC3) {
 			continue
 		}
 		return true, fmt.Sprintf("NSEC3 at %s asserts qname exists without %s", c.owner, qtypeMnemonic(qtype))
@@ -186,7 +186,7 @@ func (v *Verifier) proveNoDataWithNSEC3(z *dnssec.Zone, zoneName, qname string, 
 	}
 	wildcard := wildcardAt(proof.ce)
 	for _, c := range candidates {
-		if !v.nsec3Matches(z, zoneName, c, wildcard) || !c.h.ProvesNoData(qtype) {
+		if !v.nsec3Matches(z, zoneName, c, wildcard) || !c.deniesType(zoneName, wildcard, qtype) {
 			continue
 		}
 		return true, fmt.Sprintf("%s; NSEC3 at %s asserts wildcard %s exists without %s",
@@ -228,15 +228,21 @@ func (p nsec3CEProof) String() string {
 // closestEncloserProofNSEC3 finds the closest encloser of qname (the
 // longest proper ancestor with a matching NSEC3) and an NSEC3 covering
 // the next closer name. ok is false when qname itself matches (not a
-// non-existence case) or either half of the proof is missing.
+// non-existence case), when the closest encloser is a delegation point or
+// a DNAME owner ([deniesBelow]), or when either half of the proof is
+// missing.
 func (v *Verifier) closestEncloserProofNSEC3(z *dnssec.Zone, zoneName string, candidates []nsec3Candidate, qname string) (nsec3CEProof, bool) {
 	var proof nsec3CEProof
 	for _, a := range ancestorsOf(qname) {
 		for _, c := range candidates {
-			if v.nsec3Matches(z, zoneName, c, a) {
-				proof.ce, proof.ceOwner = a, c.owner
-				break
+			if !v.nsec3Matches(z, zoneName, c, a) {
+				continue
 			}
+			if !deniesBelow(c.h, zoneName, a) {
+				return proof, false
+			}
+			proof.ce, proof.ceOwner = a, c.owner
+			break
 		}
 		if proof.ce != "" {
 			break

@@ -112,11 +112,59 @@ func (v *Verifier) proveNoDSWithNSEC3(parent *dnssec.Zone, parentName, childName
 	return "", ""
 }
 
+// typeBitmap is the type list of an NSEC or NSEC3 record.
+type typeBitmap interface {
+	CoversType(t uint16) bool
+}
+
+// isDelegation reports whether n, a record of the zone named zoneName
+// with the (original) owner name owner, is at a delegation point: NS
+// without SOA, and not at the zone's own apex (an "ancestor delegation"
+// record, RFC 6840 §4.1).
+func isDelegation(n typeBitmap, zoneName, owner string) bool {
+	return n.CoversType(types.TypeNS) && !n.CoversType(types.TypeSOA) &&
+		!dnssec.EqualCanonicalNames(owner, zoneName)
+}
+
+// deniesBelow reports whether n can take part in denying names below
+// owner: not at a delegation point, whose child zone holds them, nor at a
+// DNAME, which redirects them (RFC 6840 §4.1, RFC 5155 §8.3).
+func deniesBelow(n typeBitmap, zoneName, owner string) bool {
+	return !n.CoversType(types.TypeDNAME) && !isDelegation(n, zoneName, owner)
+}
+
+// deniesTypeAt reports whether n can deny qtype at owner. At a zone cut
+// the DS belongs to the parent and every other type to the child, so the
+// parent's record denies the DS only (RFC 6840 §4.1) and the one at a
+// zone's own apex all but the DS (RFC 4035 §5.2). The root has no parent.
+func deniesTypeAt(n typeBitmap, zoneName, owner string, qtype uint16) bool {
+	if qtype != types.TypeDS {
+		return !isDelegation(n, zoneName, owner)
+	}
+	isApex := n.CoversType(types.TypeSOA) || dnssec.EqualCanonicalNames(owner, zoneName)
+	return !isApex || dnssec.LabelCount(owner) == 0
+}
+
 // nsecCandidate pairs an NSEC handler with its owner name so the
 // caller does not have to re-derive Label() from the record list.
 type nsecCandidate struct {
 	owner string
 	nsec  *dnssec.NSEC
+}
+
+// covers reports whether c, a record of the zone named zoneName, proves
+// that no RRset is at name: name is in its range, and not below an owner
+// whose subdomains c says nothing about ([deniesBelow]).
+func (c nsecCandidate) covers(zoneName, name string) bool {
+	return c.nsec.CoversName(c.owner, name) &&
+		(deniesBelow(c.nsec, zoneName, c.owner) || !isStrictSubdomain(name, c.owner))
+}
+
+// deniesType reports whether c, a record of the zone named zoneName, is
+// at name and proves that qtype is not.
+func (c nsecCandidate) deniesType(zoneName, name string, qtype uint16) bool {
+	return c.nsec.MatchesName(c.owner, name) && c.nsec.ProvesNoData(qtype) &&
+		deniesTypeAt(c.nsec, zoneName, name, qtype)
 }
 
 // nsecHandlers returns every NSEC RR in z. ownerName candidate is
@@ -142,6 +190,12 @@ type nsec3Candidate struct {
 	owner     string
 	ownerHash []byte
 	h         *dnssec.NSEC3
+}
+
+// deniesType reports whether c, a record of the zone named zoneName
+// already known to match H(name), proves that qtype is not at name.
+func (c nsec3Candidate) deniesType(zoneName, name string, qtype uint16) bool {
+	return c.h.ProvesNoData(qtype) && deniesTypeAt(c.h, zoneName, name, qtype)
 }
 
 // nsec3Handlers walks z and returns every NSEC3 record with its

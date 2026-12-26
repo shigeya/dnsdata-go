@@ -73,6 +73,12 @@ test. 86400 DS `+ds(t, tldKeys[0])+"\n")
 // their owner name replaced by as.
 func (w wildcardProof) relabelled(t *testing.T, owner string, rrtype uint16, as string) (rrset, sigs []*zone.ResourceRecord) {
 	t.Helper()
+	return w.relabelledN(t, owner, rrtype, as, 2)
+}
+
+// relabelledN is relabelled for a zone whose RRsets have wantSigs RRSIGs.
+func (w wildcardProof) relabelledN(t *testing.T, owner string, rrtype uint16, as string, wantSigs int) (rrset, sigs []*zone.ResourceRecord) {
+	t.Helper()
 	for _, rr := range w.tld.AllRecords() {
 		if !strings.EqualFold(rr.Label, owner) {
 			continue
@@ -85,8 +91,8 @@ func (w wildcardProof) relabelled(t *testing.T, owner string, rrtype uint16, as 
 			sigs = append(sigs, c)
 		}
 	}
-	if len(rrset) == 0 || len(sigs) != 2 {
-		t.Fatalf("%s %s: %d records, %d RRSIGs, want some and 2", owner, types.RRTypeName(rrtype), len(rrset), len(sigs))
+	if len(rrset) == 0 || len(sigs) != wantSigs {
+		t.Fatalf("%s %s: %d records, %d RRSIGs, want some and %d", owner, types.RRTypeName(rrtype), len(rrset), len(sigs), wantSigs)
 	}
 	return rrset, sigs
 }
@@ -120,13 +126,14 @@ func brokenSig(sig *zone.ResourceRecord, fields map[int]string) *zone.ResourceRe
 }
 
 // scripted answers one (name, qtype) with records and, with noDS, every
-// DS query below test. with nothing; the authority answers the rest.
+// DS query below test. with dsRecords; the authority answers the rest.
 type scripted struct {
-	a       *memory.Authority
-	name    string
-	qtype   uint16
-	records []*zone.ResourceRecord
-	noDS    bool
+	a         *memory.Authority
+	name      string
+	qtype     uint16
+	records   []*zone.ResourceRecord
+	noDS      bool
+	dsRecords []*zone.ResourceRecord
 }
 
 func (s scripted) Query(ctx context.Context, name string, qtype uint16) (resolver.Response, error) {
@@ -134,7 +141,7 @@ func (s scripted) Query(ctx context.Context, name string, qtype uint16) (resolve
 		return resolver.Response{Records: s.records}, nil
 	}
 	if s.noDS && qtype == types.TypeDS && name != "test." {
-		return resolver.Response{}, nil
+		return resolver.Response{Records: s.dsRecords}, nil
 	}
 	return s.a.Query(ctx, name, qtype)
 }
