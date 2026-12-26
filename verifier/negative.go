@@ -36,12 +36,22 @@ func (v *Verifier) proveNoDS(parent *dnssec.Zone, parentName, childName string) 
 }
 
 // verifiesIn reports whether the (owner, rrtype) RRset of z, the zone
-// named zoneName, verifies under an RRSIG whose signer is zoneName
-// (RFC 4035 §5.3.1); a check that cannot be carried out counts as not
-// verified.
+// named zoneName, verifies as a record of owner itself: under an RRSIG
+// whose signer is zoneName (RFC 4035 §5.3.1) and whose Labels field is
+// that of owner. An RRset expanded from a wildcard verifies with a
+// smaller one, but an NSEC or NSEC3 then says nothing about owner. A
+// check that cannot be carried out counts as not verified.
 func verifiesIn(z *dnssec.Zone, zoneName, owner string, rrtype uint16) bool {
-	ok, err := z.VerifyRRSet(owner, rrtype, dnssec.KeyModeNone, zoneName)
-	return err == nil && ok
+	labels := signedLabels(owner)
+	for _, sig := range z.FindRRSIGs(owner, rrtype, zoneName) {
+		if int(sig.Labels) != labels {
+			continue
+		}
+		if ok, err := z.VerifyRRSIG(owner, rrtype, sig, dnssec.KeyModeNone); err == nil && ok {
+			return true
+		}
+	}
+	return false
 }
 
 // proveNoDSWithNSEC searches parent for a single NSEC RR whose owner

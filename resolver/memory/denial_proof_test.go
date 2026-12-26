@@ -303,6 +303,37 @@ func TestDenialProof_OptOutSpanIsInsecure(t *testing.T) {
 	}
 }
 
+// TestDenialProof_ExpandedNSECDeniesNothing: an NSEC relabelled from a
+// wildcard's own name verifies like any wildcard expansion, but it says
+// nothing about the name it was put at (RFC 4035 §5.3.4, §5.4). Used at
+// or around www.w.test., which exists, it must not prove NODATA, NXDOMAIN
+// or a wildcard answer.
+func TestDenialProof_ExpandedNSECDeniesNothing(t *testing.T) {
+	z := buildDenialZones(t, nil)
+	nsec := func(as string) []*zone.ResourceRecord {
+		rrset, sigs := z.relabelledN(t, "*.w.test.", types.TypeNSEC, as, 1)
+		return joined(rrset, sigs)
+	}
+	wild, sigs := z.relabelledN(t, "*.w.test.", types.TypeA, "www.w.test.", 1)
+	for _, tc := range []struct {
+		what    string
+		qtype   uint16
+		records []*zone.ResourceRecord
+	}{
+		{"NODATA", types.TypeMX, nsec("www.w.test.")},
+		{"NXDOMAIN", types.TypeA, nsec("v.w.test.")},
+		{"wildcard answer", types.TypeA, joined(wild, sigs, nsec("v.w.test."))},
+		{"wildcard answer and every denial", types.TypeA, joined(wild, sigs, nsec("v.w.test."), z.denials())},
+	} {
+		for _, m := range containModes {
+			r := scripted{a: z.auth, name: "www.w.test.", qtype: tc.qtype, records: tc.records, noDS: true}
+			if got := outcome(z.validate(t, r, m.mode, "www.w.test.", tc.qtype)); !isRejected(got) {
+				t.Errorf("%s %s: %s", m.name, tc.what, got)
+			}
+		}
+	}
+}
+
 // onceDS answers the first DS query for name from the authority and later
 // ones with the DS denial that name's own zone would give.
 type onceDS struct {
