@@ -23,8 +23,12 @@ const (
 	// signer names of the DS RRsets, so it asks for the DS of the actual
 	// zone cuts only. The names found are only where to look: the chain is
 	// then verified from the root down as with CutByLabel, and the verdict
-	// and Result.Chain are the same. When the answer or a DS RRset on the
-	// way gives no usable signer (an unsigned answer, which may lie below
+	// and Result.Chain are the same but for two kinds of query. One of type
+	// DS at a signed delegation is Secure here and Bogus with CutByLabel.
+	// One of type RRSIG or * that a wildcard CNAME in an Opt-Out span
+	// answers is Insecure with CutByLabel, and Bogus or Indeterminate here.
+	//
+	// When the answer or a DS RRset on the way gives no usable signer (an unsigned answer, which may lie below
 	// an insecure delegation, among others) it falls back to CutByLabel
 	// and emits [StepCutFallback]. Result.Evidence then holds no denial
 	// records of the DS queries at names that are not cuts. Below the
