@@ -212,11 +212,17 @@ func (z *Zone) FindDNSKey(signerName string, keyTag uint16) *DNSKey {
 // member of the covered RRset, sorted into canonical (RDATA-binary)
 // order.
 //
-// Returns (nil, nil) if no RRset matches (name, typeCovered) — the
-// caller must treat this as a verification failure.
+// Returns (nil, nil) if no RRset matches (name, typeCovered), or if the
+// records that do are of more than one class: an RRset has one (RFC 2181
+// §5), which the signature covers. The caller must treat this as a
+// verification failure.
 func (z *Zone) CreateDigestTarget(rrsig *RRSig, name string, typeCovered uint16) ([]byte, error) {
 	rrset := z.FindRRSet(name, typeCovered)
 	if len(rrset) == 0 {
+		return nil, nil
+	}
+	class := rrset[0].Class
+	if slices.ContainsFunc(rrset, func(rr *zone.ResourceRecord) bool { return rr.Class != class }) {
 		return nil, nil
 	}
 
@@ -230,7 +236,7 @@ func (z *Zone) CreateDigestTarget(rrsig *RRSig, name string, typeCovered uint16)
 		digestOwner = "*." + LastNLabels(name, int(rrsig.Labels))
 	}
 
-	headerBytes, err := wireHeaderForOwner(digestOwner, rrset[0].Type, rrset[0].Class)
+	headerBytes, err := wireHeaderForOwner(digestOwner, rrset[0].Type, class)
 	if err != nil {
 		return nil, fmt.Errorf("%w: wire header: %v", ErrDNSSEC, err)
 	}

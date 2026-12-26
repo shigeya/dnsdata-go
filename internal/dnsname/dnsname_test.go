@@ -1,0 +1,97 @@
+package dnsname_test
+
+import (
+	"bytes"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/shigeya/dnsdata-go/internal/dnsname"
+	"github.com/shigeya/dnsdata-go/wire"
+)
+
+func TestCanonical(t *testing.T) {
+	for _, tc := range []struct{ name, want string }{
+		{"", "."},
+		{".", "."},
+		{"..", "."},
+		{"example.com.", "example.com."},
+		{"example.com", "example.com."},
+		{"Example.COM.", "example.com."},
+		{`\101xample.com.`, "example.com."}, // \101 is 'e'
+		{`\069xample.com.`, "example.com."}, // \069 is 'E'
+		{`\e\xample.com.`, "example.com."},
+		{"example..com.", "example.com."},
+		{`a\.b.com.`, `a\.b.com.`},
+		{`a\046b.com.`, `a\.b.com.`},
+		{`a\\.com.`, `a\\.com.`},
+		{`a\.`, `a\..`}, // the dot belongs to the label
+		{"\u212a.test.", `\226\132\170.test.`},
+		{"\u017f.test.", `\197\191.test.`},
+		{`\226\132\170.test.`, `\226\132\170.test.`},
+		{"\xff.test.", `\255.test.`},
+		{"\xfe.test.", `\254.test.`},
+		{"a b.test.", `a\032b.test.`},
+		{`BAD\25.test`, `bad\25.test.`},
+	} {
+		got := dnsname.Canonical(tc.name)
+		if got != tc.want {
+			t.Errorf("Canonical(%q) = %q, want %q", tc.name, got, tc.want)
+		}
+		if again := dnsname.Canonical(got); again != got {
+			t.Errorf("Canonical(%q) = %q, not stable", got, again)
+		}
+	}
+}
+
+// TestCanonical_AgreesWithTheWireForm: two names are Equal exactly when
+// they encode to the same canonical octets.
+func TestCanonical_AgreesWithTheWireForm(t *testing.T) {
+	names := []string{
+		".", "k.test.", "K.test.", "\u212a.test.", `\107.test.`, `\075.test.`, `\k.test.`, "k..test.",
+		`k\.test.`, `k\046test.`, "s.test.", "\u017f.test.", `\197\191.test.`, "\xc5.test.", "\xff.test.", `\255.test.`,
+		strings.Repeat("a", 63) + ".test.", strings.Repeat("A", 63) + ".test.",
+	}
+	absolute := func(name string) []byte {
+		w, err := wire.DomainNameToWire(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !wire.IsFullyQualified(name) {
+			w = append(w, 0)
+		}
+		return w
+	}
+	for _, a := range names {
+		for _, b := range names {
+			if got, want := dnsname.Equal(a, b), bytes.Equal(absolute(a), absolute(b)); got != want {
+				t.Errorf("Equal(%q, %q) = %v, want %v", a, b, got, want)
+			}
+		}
+	}
+}
+
+func TestCanonical_MalformedEqualsOnlyItself(t *testing.T) {
+	long := strings.Repeat("a", 64) + ".test."
+	for _, name := range []string{long, `\999.test.`, strings.Repeat("a.", 200)} {
+		if !dnsname.Equal(name, strings.ToUpper(name)) || dnsname.Equal(name, "a.test.") {
+			t.Errorf("Equal does not treat %q as a name of its own", name)
+		}
+	}
+}
+
+func TestLabels(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		want []string
+	}{
+		{".", nil},
+		{"", nil},
+		{`A\.b.Test`, []string{`a\.b`, "test"}},
+		{"a..test.", []string{"a", "test"}},
+	} {
+		if got := dnsname.Labels(tc.name); !slices.Equal(got, tc.want) {
+			t.Errorf("Labels(%q) = %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}

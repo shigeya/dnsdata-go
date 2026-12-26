@@ -3,10 +3,10 @@ package signer
 import (
 	"fmt"
 	"slices"
-	"strings"
 	"time"
 
 	"github.com/shigeya/dnsdata-go/dnssec"
+	"github.com/shigeya/dnsdata-go/internal/dnsname"
 	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
@@ -183,7 +183,7 @@ func signRRsets(out *zone.Zone, apex string, keys []*Key, opts Options) ([]*zone
 		if v.isOccluded(owner) {
 			continue
 		}
-		key := strings.ToLower(owner)
+		key := dnsname.Canonical(owner)
 		for _, t := range slices.Concat(v.types[key], chain[key]) {
 			if v.isCut(owner) && t != types.TypeDS && t != types.TypeNSEC {
 				continue
@@ -194,7 +194,7 @@ func signRRsets(out *zone.Zone, apex string, keys []*Key, opts Options) ([]*zone
 		}
 	}
 	for _, owner := range chainOwners {
-		for _, t := range chain[strings.ToLower(owner)] {
+		for _, t := range chain[dnsname.Canonical(owner)] {
 			if err := sign(owner, t); err != nil {
 				return nil, err
 			}
@@ -204,7 +204,7 @@ func signRRsets(out *zone.Zone, apex string, keys []*Key, opts Options) ([]*zone
 }
 
 // chainTypesOf returns the NSEC / NSEC3 / NSEC3PARAM types in z by
-// lower-cased owner, and in record order the owners that hold nothing
+// owner in canonical spelling, and in record order the owners that hold nothing
 // else (the hashed NSEC3 owners).
 func chainTypesOf(z *zone.Zone, v *zoneView) (map[string][]uint16, []string) {
 	chain := map[string][]uint16{}
@@ -213,7 +213,7 @@ func chainTypesOf(z *zone.Zone, v *zoneView) (map[string][]uint16, []string) {
 		if rr.Type != types.TypeNSEC && rr.Type != types.TypeNSEC3 && rr.Type != types.TypeNSEC3PARAM {
 			continue
 		}
-		key := strings.ToLower(rr.Label)
+		key := dnsname.Canonical(rr.Label)
 		if _, seen := chain[key]; !seen {
 			if _, isOwner := v.types[key]; !isOwner {
 				chainOwners = append(chainOwners, rr.Label)
@@ -262,6 +262,9 @@ func signRRset(dz *dnssec.Zone, owner string, rrtype uint16, apex string, k *Key
 	digest, err := dz.CreateDigestTarget(sig, owner, rrtype)
 	if err != nil {
 		return nil, err
+	}
+	if digest == nil {
+		return nil, fmt.Errorf("%w: the %s records at %s are of more than one class", ErrSigner, types.RRTypeName(rrtype), owner)
 	}
 	sk, err := k.signingKey()
 	if err != nil {

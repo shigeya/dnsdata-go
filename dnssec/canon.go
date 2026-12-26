@@ -3,7 +3,7 @@ package dnssec
 import (
 	"strings"
 
-	"github.com/shigeya/dnsdata-go/wire"
+	"github.com/shigeya/dnsdata-go/internal/dnsname"
 	"github.com/shigeya/dnsdata-go/zone"
 )
 
@@ -32,19 +32,20 @@ func CompareCanonicalNames(a, b string) int {
 	return zone.CompareCanonicalNames(a, b)
 }
 
-// canonLabels lower-cases name and splits it into its labels, left-most
-// first, at the dots that are not escaped ([wire.SplitLabels], UF-014).
-// An empty name or bare "." returns nil.
+// canonLabels returns the labels of name's canonical spelling, left-most
+// first; an escaped dot stays in its label (UF-014). An empty name or bare
+// "." returns nil.
 func canonLabels(name string) []string {
-	return wire.SplitLabels(strings.ToLower(name))
+	return dnsname.Labels(name)
 }
 
-// EqualCanonicalNames reports whether a and b are equal in DNSSEC
-// canonical-name order. Equivalent to CompareCanonicalNames(a, b) == 0
-// but allocation-free for the common matching-owner case in NSEC
-// lookups.
+// EqualCanonicalNames reports whether a and b are the same name: equal in
+// their canonical wire form (RFC 4034 §6.2), whatever the case of their
+// ASCII letters, the escapes and the final dot. Equivalent to
+// CompareCanonicalNames(a, b) == 0. [zone.Zone] keeps its RRsets apart by
+// the same rule.
 func EqualCanonicalNames(a, b string) bool {
-	return strings.EqualFold(wire.TrimFinalDot(a), wire.TrimFinalDot(b)) // UF-014
+	return dnsname.Equal(a, b)
 }
 
 // LabelCount returns the number of labels in name, excluding the root

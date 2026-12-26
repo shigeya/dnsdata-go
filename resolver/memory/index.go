@@ -6,18 +6,16 @@ import (
 	"strings"
 
 	"github.com/shigeya/dnsdata-go/dnssec"
+	"github.com/shigeya/dnsdata-go/internal/dnsname"
 	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
 )
 
-// normalize lower-cases name and makes it fully qualified.
+// normalize returns the canonical spelling of name, without the white
+// space around it.
 func normalize(name string) string {
-	name = strings.ToLower(strings.TrimSpace(name))
-	if !wire.IsFullyQualified(name) {
-		name += "."
-	}
-	return name
+	return dnsname.Canonical(strings.TrimSpace(name))
 }
 
 // labels returns name's labels, left-most first; the root has none. An

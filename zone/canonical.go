@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/shigeya/dnsdata-go/internal/dnsname"
 	"github.com/shigeya/dnsdata-go/wire"
 )
 
@@ -29,26 +30,13 @@ func CompareCanonicalNames(a, b string) int {
 // RFC 4034 §6.1 compares. The root yields no labels. A label whose
 // escape is malformed is compared as written.
 func canonicalLabels(name string) []string {
-	labels := wire.SplitLabels(name)
+	labels := dnsname.Labels(name)
 	for i, l := range labels {
 		if octets, err := wire.UnescapeLabel(l); err == nil {
-			l = octets
+			labels[i] = octets
 		}
-		labels[i] = asciiLower(l)
 	}
 	return labels
-}
-
-// asciiLower lower-cases the ASCII letters of s and leaves every other
-// octet as it is (strings.ToLower would rewrite octets above 0x7f).
-func asciiLower(s string) string {
-	b := []byte(s)
-	for i, c := range b {
-		if c >= 'A' && c <= 'Z' {
-			b[i] = c + ('a' - 'A')
-		}
-	}
-	return string(b)
 }
 
 // canonicalRecord pairs a record with its encoded RDATA for sorting.

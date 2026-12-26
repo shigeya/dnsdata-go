@@ -9,6 +9,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/shigeya/dnsdata-go/internal/dnsname"
 	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
@@ -191,7 +192,7 @@ func ComputeNSEC3Hash(name string, algorithm uint8, iterations uint16, salt []by
 	if algorithm != 1 {
 		return nil, fmt.Errorf("%w: NSEC3 hash algorithm %d", ErrUnsupportedAlgorithm, algorithm)
 	}
-	nameWire, err := wire.DomainNameToWire(strings.ToLower(name))
+	nameWire, err := wire.DomainNameToWire(dnsname.Canonical(name))
 	if err != nil {
 		return nil, err
 	}

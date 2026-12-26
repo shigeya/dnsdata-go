@@ -6,6 +6,8 @@ import (
 
 	"github.com/shigeya/dnsdata-go/dnssec"
 	"github.com/shigeya/dnsdata-go/types"
+	"github.com/shigeya/dnsdata-go/wire"
+	"github.com/shigeya/dnsdata-go/zone"
 )
 
 // isInvalidAliasTarget reports whether a normalised CNAME / DNAME target
@@ -17,6 +19,29 @@ import (
 func isInvalidAliasTarget(normalised string) bool {
 	return normalised == "."
 }
+
+// aliasTarget returns the normalised target of rr, a CNAME or DNAME of z:
+// the name in the RDATA octets that its RRSIG is checked over, so that no
+// other text in the value can lead elsewhere. A value that does not encode
+// is returned as it is; its rrset does not verify.
+func aliasTarget(z *dnssec.Zone, rr *zone.ResourceRecord) string {
+	var b wire.Builder
+	if err := rr.WireBodyWith(z.Registry(), &b); err != nil {
+		return normalizeQName(rr.Value)
+	}
+	body := b.Clone()
+	if len(body) <= rdLengthOctets {
+		return normalizeQName(rr.Value)
+	}
+	target, err := wire.WireToDomainName(body[rdLengthOctets:])
+	if err != nil {
+		return normalizeQName(rr.Value)
+	}
+	return normalizeQName(target)
+}
+
+// rdLengthOctets is the size of the RDLENGTH that starts a wire body.
+const rdLengthOctets = 2
 
 // tryCNAME looks for a CNAME rrset at qname inside currentZone, verifies
 // its signature against currentZone's keys, and packages it as an
@@ -33,7 +58,7 @@ func (v *Verifier) tryCNAME(currentZone *dnssec.Zone, currentName, qname string,
 		return nil, nil, nil
 	}
 
-	target := normalizeQName(rrset[0].Value)
+	target := aliasTarget(currentZone, rrset[0])
 	if isInvalidAliasTarget(target) {
 		return nil, bogusOutcome(qname, "CNAME target is empty", CodeAliasTargetInvalid), nil
 	}
@@ -80,7 +105,7 @@ func (v *Verifier) tryDNAME(currentZone *dnssec.Zone, currentName, qname string,
 		if len(rrset) == 0 {
 			continue
 		}
-		target := normalizeQName(rrset[0].Value)
+		target := aliasTarget(currentZone, rrset[0])
 		if isInvalidAliasTarget(target) {
 			return nil, bogusOutcome(anc, "DNAME target is empty", CodeAliasTargetInvalid), nil
 		}
@@ -134,7 +159,7 @@ func synthesiseDNAMETarget(qname, owner, target string) string {
 	for i := 0; i < len(oLabels); i++ {
 		ql := qLabels[len(qLabels)-len(oLabels)+i]
 		ol := oLabels[i]
-		if !strings.EqualFold(ql, ol) {
+		if ql != ol {
 			return ""
 		}
 	}

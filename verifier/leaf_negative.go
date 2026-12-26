@@ -5,8 +5,8 @@ import (
 	"strings"
 
 	"github.com/shigeya/dnsdata-go/dnssec"
+	"github.com/shigeya/dnsdata-go/internal/dnsname"
 	"github.com/shigeya/dnsdata-go/types"
-	"github.com/shigeya/dnsdata-go/wire"
 )
 
 // proveNoData attempts to prove from zone that no rrset of qtype is
@@ -301,11 +301,7 @@ func (v *Verifier) findCoveringNSEC3(z *dnssec.Zone, zoneName string, cands []ns
 // longest (qname itself) first, root last. Each entry carries the
 // trailing dot.
 func ancestorsOf(qname string) []string {
-	qname = strings.ToLower(strings.TrimSpace(qname))
-	if qname == "" || qname == "." {
-		return []string{"."}
-	}
-	labels := wire.SplitLabels(qname) // escaped dots stay in their label (UF-014)
+	labels := canonLabelsTrim(qname)
 	out := make([]string, 0, len(labels)+1)
 	for i := 0; i < len(labels); i++ {
 		out = append(out, strings.Join(labels[i:], ".")+".")
@@ -359,7 +355,7 @@ func longestCommonAncestor(a, b string) string {
 	for i := 0; i < len(la) && i < len(lb); i++ {
 		ai := la[len(la)-1-i]
 		bi := lb[len(lb)-1-i]
-		if !strings.EqualFold(ai, bi) {
+		if ai != bi {
 			break
 		}
 		matched++
@@ -371,10 +367,10 @@ func longestCommonAncestor(a, b string) string {
 	return strings.Join(common, ".") + "."
 }
 
-// canonLabelsTrim splits name into lower-case labels left-to-right,
-// stripping any trailing dot.
+// canonLabelsTrim returns the labels of name's canonical spelling, left to
+// right, without the root's; an escaped dot stays in its label (UF-014).
 func canonLabelsTrim(name string) []string {
-	return wire.SplitLabels(strings.ToLower(strings.TrimSpace(name))) // UF-014
+	return dnsname.Labels(name)
 }
 
 // labelCount returns the number of labels in name (root "." is 0).

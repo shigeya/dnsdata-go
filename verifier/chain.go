@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/shigeya/dnsdata-go/dnssec"
+	"github.com/shigeya/dnsdata-go/internal/dnsname"
 	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
@@ -400,11 +401,10 @@ func (v *Verifier) descendInto(ctx context.Context, parentZone *dnssec.Zone, par
 		return descent{status: descendInsecure, code: CodeDSUnsupported, sigs: dsCheck.sigs}, nil
 	}
 
-	// Load DNSKEY for child into a new zone parented at parentZone so
-	// dnssec.Zone.verifyDelegationSigner can find DS records via the
-	// parent pointer.
+	// The child zone gets no parent pointer: the keys that may sign its
+	// DNSKEY rrset are exactly those matched below, against the DS rrset
+	// that has just verified, and no other DS in parentZone counts.
 	d.zone = v.newZone()
-	d.zone.SetParent(parentZone)
 	if _, err := v.loadRecords(ctx, d.zone, childName, types.TypeDNSKEY, result); err != nil {
 		return d, err
 	}
@@ -431,7 +431,25 @@ func (v *Verifier) descendInto(ctx context.Context, parentZone *dnssec.Zone, par
 		return d, nil
 	}
 	d.status, d.ksk = descendDescended, signingKSK(ksks, dnskeyCheck.sigs)
+	d.zone = v.withVerifiedKeys(d.zone, childName)
 	return d, nil
+}
+
+// withVerifiedKeys returns a zone holding the records of z, the zone
+// named name, but of the DNSKEYs only those of the rrset at name, which
+// has just verified. Signatures over the zone's data are checked with the
+// keys in the returned zone, and [Verifier.applyRecords] adds none to it.
+func (v *Verifier) withVerifiedKeys(z *dnssec.Zone, name string) *dnssec.Zone {
+	out := v.newZone()
+	for _, rr := range z.AllRecords() {
+		if rr.Type != types.TypeDNSKEY {
+			out.AddRR(rr)
+		}
+	}
+	for _, rr := range z.FindRRSet(name, types.TypeDNSKEY) {
+		out.AddRR(rr)
+	}
+	return out
 }
 
 // trustKeys authenticates each of keys as a KSK of z.
@@ -549,7 +567,7 @@ func (v *Verifier) validateRoot(ctx context.Context, result *Result) (*dnssec.Zo
 		return nil, nil
 	}
 	v.addStep(result, summarizeZone(".", rootZone, nil, signingKSK(rootKSKs, check.sigs), check.sigs))
-	return rootZone, nil
+	return v.withVerifiedKeys(rootZone, "."), nil
 }
 
 // loadRecords issues one resolver Query and appends every returned
@@ -620,11 +638,19 @@ func (v *Verifier) fetchRecords(ctx context.Context, name string, qtype uint16, 
 // A DNSKEY is taken only from the answer to the DNSKEY query for its
 // own owner name, the rrset the descent authenticates. One carried in
 // any other answer is dropped: once in z it would sign data checked in
-// KeyModeNone without having been authenticated.
+// KeyModeNone without having been authenticated. For the same reason a z
+// that holds that rrset already, because the walk verified it, keeps it as
+// it is: a second answer to the query, which may differ from the first,
+// adds no DNSKEY, and the records counted are the verified ones.
 func (v *Verifier) applyRecords(records []*zone.ResourceRecord, z *dnssec.Zone, name string, qtype uint16, result *Result) int {
 	count := 0
+	takesKeys := qtype == types.TypeDNSKEY
+	if takesKeys {
+		count = len(z.FindRRSet(name, types.TypeDNSKEY))
+		takesKeys = count == 0
+	}
 	for _, rr := range records {
-		if rr.Type == types.TypeDNSKEY && (qtype != types.TypeDNSKEY || !dnssec.EqualCanonicalNames(rr.Label, name)) {
+		if rr.Type == types.TypeDNSKEY && (!takesKeys || !dnssec.EqualCanonicalNames(rr.Label, name)) {
 			continue
 		}
 		z.AddRR(rr)
@@ -812,16 +838,10 @@ func descendantZones(qname string) []string {
 	return out
 }
 
-// normalizeQName lowercases qname and ensures a trailing dot.
+// normalizeQName returns the canonical spelling of s, without the white
+// space around it.
 func normalizeQName(s string) string {
-	s = strings.ToLower(strings.TrimSpace(s))
-	if s == "" {
-		return "."
-	}
-	if !wire.IsFullyQualified(s) {
-		s += "."
-	}
-	return s
+	return dnsname.Canonical(strings.TrimSpace(s))
 }
 
 // newZone returns an empty zone whose RRSIG checks use the verifier's

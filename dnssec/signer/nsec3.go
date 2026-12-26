@@ -9,6 +9,7 @@ import (
 	"strings"
 
 	"github.com/shigeya/dnsdata-go/dnssec"
+	"github.com/shigeya/dnsdata-go/internal/dnsname"
 	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/zone"
 )
@@ -133,7 +134,7 @@ func (v *zoneView) nsec3Names(optOut bool) map[string]string {
 		if v.isOccluded(owner) || (optOut && !v.isSigned(owner)) {
 			continue
 		}
-		names[strings.ToLower(owner)] = v.nsec3BitmapText(owner)
+		names[dnsname.Canonical(owner)] = v.nsec3BitmapText(owner)
 		for n := parentName(owner); !sameName(n, v.apex) && isAtOrBelow(n, v.apex); n = parentName(n) {
 			if _, isOwner := v.types[n]; !isOwner {
 				names[n] = ""
@@ -158,7 +159,7 @@ func (v *zoneView) nsec3BitmapText(owner string) string {
 // isSigned reports whether owner has a signed RRset: any authoritative
 // name does, a delegation point only with DS.
 func (v *zoneView) isSigned(owner string) bool {
-	return !v.isCut(owner) || slices.Contains(v.types[strings.ToLower(owner)], types.TypeDS)
+	return !v.isCut(owner) || slices.Contains(v.types[dnsname.Canonical(owner)], types.TypeDS)
 }
 
 // parentName returns name one label shorter, lower-cased; the root is

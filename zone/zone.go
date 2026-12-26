@@ -5,21 +5,32 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/shigeya/dnsdata-go/internal/dnsname"
 	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/wire"
 )
 
 // Zone is a collection of resource records keyed by (owner name, RR type).
 // Records of the same key form an RRset (insertion order preserved).
+// Owner names that differ only in the case of ASCII letters (RFC 4343), in
+// how an octet is escaped or in the final dot are the same name; each
+// record keeps the Label it was added with.
 //
 // The zero value is ready to use.
 type Zone struct {
 	records map[rrsetKey][]*ResourceRecord
 }
 
+// rrsetKey names an RRset: name is the owner in canonical spelling, so
+// that every record an RRSIG over the owner covers is in the one RRset,
+// however each spells it.
 type rrsetKey struct {
 	name string
 	typ  uint16
+}
+
+func keyOf(name string, rrtype uint16) rrsetKey {
+	return rrsetKey{name: dnsname.Canonical(name), typ: rrtype}
 }
 
 // AddRRFromParts builds a [ResourceRecord] from textual fields and inserts
@@ -38,7 +49,7 @@ func (z *Zone) AddRR(rr *ResourceRecord) *ResourceRecord {
 	if z.records == nil {
 		z.records = map[rrsetKey][]*ResourceRecord{}
 	}
-	k := rrsetKey{name: rr.Label, typ: rr.Type}
+	k := keyOf(rr.Label, rr.Type)
 	z.records[k] = append(z.records[k], rr)
 	return rr
 }
@@ -58,7 +69,7 @@ func (z *Zone) FindRRSet(name string, rrtype uint16) []*ResourceRecord {
 	if z.records == nil {
 		return nil
 	}
-	return z.records[rrsetKey{name: name, typ: rrtype}]
+	return z.records[keyOf(name, rrtype)]
 }
 
 // AllRecords returns every record in the zone. Insertion order within each

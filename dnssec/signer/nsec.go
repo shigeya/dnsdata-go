@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/shigeya/dnsdata-go/internal/dnsname"
 	"github.com/shigeya/dnsdata-go/types"
-	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
 )
 
@@ -28,10 +28,10 @@ func isGeneratedType(t uint16) bool {
 	return false
 }
 
-// labelsOf returns name's labels, lower-cased, right-most last; the root
-// has none.
+// labelsOf returns the labels of name's canonical spelling, right-most
+// last; the root has none.
 func labelsOf(name string) []string {
-	return wire.SplitLabels(strings.ToLower(name)) // escaped dots stay in their label (UF-014)
+	return dnsname.Labels(name)
 }
 
 // isAtOrBelow reports whether name equals ancestor or is a descendant
@@ -48,7 +48,7 @@ func sameName(a, b string) bool { return slices.Equal(labelsOf(a), labelsOf(b)) 
 type zoneView struct {
 	apex   string
 	owners []string            // canonical order, each once
-	types  map[string][]uint16 // lower-cased owner → types present
+	types  map[string][]uint16 // owner in canonical spelling → types present
 	cuts   []string            // delegation points (NS below the apex)
 }
 
@@ -67,7 +67,7 @@ func newZoneView(z *zone.Zone, apex string) (*zoneView, error) {
 		if !isAtOrBelow(rr.Label, apex) {
 			return nil, fmt.Errorf("%w: %s is outside the zone %s", ErrSigner, rr.Label, apex)
 		}
-		key := strings.ToLower(rr.Label)
+		key := dnsname.Canonical(rr.Label)
 		if _, seen := v.types[key]; !seen {
 			v.owners = append(v.owners, rr.Label)
 		}
@@ -142,7 +142,7 @@ func (v *zoneView) bitmapText(owner string) string {
 // a delegation point only NS and DS. The result is a fresh slice.
 func (v *zoneView) chainTypes(owner string) []uint16 {
 	var out []uint16
-	for _, t := range v.types[strings.ToLower(owner)] {
+	for _, t := range v.types[dnsname.Canonical(owner)] {
 		if v.isCut(owner) && t != types.TypeNS && t != types.TypeDS {
 			continue
 		}
