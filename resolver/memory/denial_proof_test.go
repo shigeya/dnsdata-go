@@ -432,6 +432,34 @@ func TestDenialProof_ChildDoesNotDenyItsDS(t *testing.T) {
 	}
 }
 
+// TestDenialProof_AliasIsNotFollowedForItself: a query for the CNAME at a
+// name, or for a type that is next to one (RFC 4035 §2.5), is about that
+// name. When the answer lacks the record, what the CNAME leads to says
+// nothing about it.
+func TestDenialProof_AliasIsNotFollowedForItself(t *testing.T) {
+	for _, kind := range denialKinds {
+		z := buildDenialZones(t, kind.nsec3)
+		for _, m := range containModes {
+			for _, qtype := range []uint16{types.TypeCNAME, types.TypeNSEC, types.TypeRRSIG} {
+				honest := outcome(z.validate(t, z.auth, m.mode, "al.test.", qtype))
+				for what, records := range map[string][]*zone.ResourceRecord{"nothing": nil, "denials": z.denials()} {
+					r := scripted{a: z.auth, name: "al.test.", qtype: qtype, records: records}
+					got := outcome(z.validate(t, r, m.mode, "al.test.", qtype))
+					if got != honest && !isRejected(got) {
+						t.Errorf("%s %s al.test. %s with %s: %s, want %s or a rejected outcome", kind.name, m.name,
+							types.RRTypeName(qtype), what, got, honest)
+					}
+				}
+			}
+			for _, qtype := range []uint16{types.TypeA, types.TypeMX} {
+				if res := z.validate(t, z.auth, m.mode, "al.test.", qtype); len(res.Aliases) != 1 {
+					t.Errorf("%s %s al.test. %s: %d alias steps, want 1", kind.name, m.name, types.RRTypeName(qtype), len(res.Aliases))
+				}
+			}
+		}
+	}
+}
+
 // Types of the range RFC 6895 §3.1 sets aside for QTYPEs and Meta-TYPEs,
 // which a type bitmap never lists (RFC 4034 §4.1.2), and the types on
 // either side of it.

@@ -288,10 +288,12 @@ func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, cu
 	} else if hop != nil {
 		return hop, nil
 	}
-	if _, hop, err := v.tryCNAME(currentZone, currentName, qname, result); err != nil {
-		return nil, err
-	} else if hop != nil {
-		return hop, nil
+	if followsCNAME(qtype) {
+		if _, hop, err := v.tryCNAME(currentZone, currentName, qname, result); err != nil {
+			return nil, err
+		} else if hop != nil {
+			return hop, nil
+		}
 	}
 
 	// No alias — fall back to negative-existence proofs. One that rests
@@ -315,6 +317,17 @@ func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, cu
 		}, nil
 	}
 	return &hopOutcome{Verdict: VerdictIndeterminate}, nil
+}
+
+// followsCNAME reports whether a query for qtype goes on at the target of
+// a CNAME (RFC 1034 §3.6.2): not one for the CNAME, nor for the types that
+// are at the same name as it (RFC 4035 §2.5).
+func followsCNAME(qtype uint16) bool {
+	switch qtype {
+	case types.TypeCNAME, types.TypeNSEC, types.TypeRRSIG:
+		return false
+	}
+	return true
 }
 
 // combineVerdicts merges a per-hop verdict into the running total
