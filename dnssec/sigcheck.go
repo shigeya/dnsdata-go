@@ -2,6 +2,7 @@ package dnssec
 
 import (
 	"errors"
+	"slices"
 )
 
 // SigStatus classifies the outcome of checking one RRSIG
@@ -62,16 +63,20 @@ type SigResult struct {
 // (status == SigVerified, err) for the same arguments.
 //
 // The checks run in this order, the first failing one deciding the
-// status: validity window (only with a clock, [Zone.SetClock]); key
-// lookup by signer, key tag and algorithm ([Zone.FindDNSKeys]); key
-// mode, which keeps the candidate keys that mode accepts
-// ([SigNoMatchingKey] when none is left); signature. The signature is
-// always checked, in every mode, and verifies when it verifies under
-// any one of the remaining keys; otherwise the status and error are
-// those of the first key.
+// status: validity window (only with a clock, [Zone.SetClock]); signer
+// containment ([SigInvalid] when the owner name the RRSIG rebuilds is
+// not at or below its signer, see [signerContains]); key lookup by
+// signer, key tag and algorithm ([Zone.FindDNSKeys]); key mode, which
+// keeps the candidate keys that mode accepts ([SigNoMatchingKey] when
+// none is left); signature. The signature is always checked, in every
+// mode, and verifies when it verifies under any one of the remaining
+// keys; otherwise the status and error are those of the first key.
 func (z *Zone) CheckRRSIG(name string, typeCovered uint16, rrsig *RRSig, mode KeyVerifyMode) (SigStatus, error) {
 	if s := z.validityStatus(rrsig); s != SigVerified {
 		return s, nil
+	}
+	if !signerContains(name, rrsig) {
+		return SigInvalid, nil
 	}
 	keys, err := z.keysForMode(z.FindDNSKeys(rrsig.Signer, rrsig.KeyTag, rrsig.Algorithm), mode)
 	if len(keys) == 0 {
@@ -133,6 +138,30 @@ func (z *Zone) validityStatus(rrsig *RRSig) SigStatus {
 		return SigExpired
 	}
 	return SigVerified
+}
+
+// signerContains reports whether rrsig may authenticate the RRset at
+// name, judged from the names alone: name is at or below the Signer's
+// Name (RFC 4035 §5.3.1), the Labels field is at most name's label count
+// (§5.3.1), and the owner rebuilt from it (§5.3.2) is a strict subdomain
+// of the signer, or equal to both the signer and name
+// (draft-zhang-dnssec-wildcard-validation-03 §4.1). With name at or
+// below the signer, that last condition is Labels >= the signer's label
+// count, or, for a signer whose left-most label is an asterisk, name
+// equal to the signer with Labels one less (that draft's Appendix B).
+//
+// It does not decide that the signer is the zone authoritative for name;
+// the caller's choice of keys does.
+func signerContains(name string, rrsig *RRSig) bool {
+	owner, signer := canonLabels(name), canonLabels(rrsig.Signer)
+	n, m, l := len(owner), len(signer), int(rrsig.Labels)
+	if l > n || m > n || !slices.Equal(owner[n-m:], signer) {
+		return false
+	}
+	if l >= m {
+		return true
+	}
+	return n == m && l == m-1 && signer[0] == "*"
 }
 
 // keysForMode keeps the candidate keys (all with the RRSIG's signer,

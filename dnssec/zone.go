@@ -154,7 +154,8 @@ func sameKey(a, b *DNSKey) bool {
 
 // FindRRSIGs returns all RRSIG handlers in this zone that cover the
 // (name, typeCovered) RRset. If signer is non-empty it additionally
-// filters by signer name.
+// filters by signer name, compared as a DNS name (case-insensitively,
+// with or without the final dot).
 func (z *Zone) FindRRSIGs(name string, typeCovered uint16, signer string) []*RRSig {
 	candidates := z.FindRRSet(name, types.TypeRRSIG)
 	var out []*RRSig
@@ -166,7 +167,7 @@ func (z *Zone) FindRRSIGs(name string, typeCovered uint16, signer string) []*RRS
 		if h.TypeCovered != typeCovered {
 			continue
 		}
-		if signer != "" && h.Signer != signer {
+		if signer != "" && !EqualCanonicalNames(h.Signer, signer) {
 			continue
 		}
 		out = append(out, h)
