@@ -77,13 +77,13 @@ func (idx *zoneIndex) existing(name string, qtype uint16) resolver.Response {
 }
 
 // missing answers a name that does not exist: wildcard synthesis when
-// `*.<closest encloser>` exists (RFC 4035 §3.1.3.3), NXDOMAIN otherwise.
-// A wildcard CNAME is synthesised for a query of any type
-// (RFC 4592 §3.3.3).
+// `*.<closest encloser>` exists (RFC 4035 §3.1.3.3), NODATA when that is
+// an empty non-terminal (RFC 4592 §2.2.2), NXDOMAIN otherwise. A wildcard
+// CNAME is synthesised for a query of any type (RFC 4592 §3.3.3).
 func (idx *zoneIndex) missing(name string, qtype uint16) resolver.Response {
 	ce := idx.closestEncloser(name)
 	wildcard := wildcardOf(ce)
-	if len(idx.byName[wildcard]) == 0 {
+	if !idx.exists[wildcard] {
 		return idx.negative(rcodeNXDomain, idx.nxDomainProof(name, ce))
 	}
 	proof := idx.nextCloserProof(name, ce)

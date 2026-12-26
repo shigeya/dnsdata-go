@@ -169,6 +169,15 @@ func deniesTypeAt(n typeBitmap, zoneName, owner string, qtype uint16) bool {
 	return !isApex || dnssec.LabelCount(owner) == 0
 }
 
+// isQTypeOrMeta reports whether t is in the range set aside for QTYPEs and
+// Meta-TYPEs, such as * (RFC 6895 §3.1). A type bitmap never lists one
+// (RFC 4034 §4.1.2), so its absence there says nothing about the data at
+// the name (RFC 6840 §4.2).
+func isQTypeOrMeta(t uint16) bool {
+	const first, last = 128, 255
+	return first <= t && t <= last
+}
+
 // nsecCandidate pairs an NSEC handler with its owner name so the
 // caller does not have to re-derive Label() from the record list.
 type nsecCandidate struct {
@@ -185,10 +194,18 @@ func (c nsecCandidate) covers(zoneName, name string) bool {
 }
 
 // deniesType reports whether c, a record of the zone named zoneName, is
-// at name and proves that qtype is not.
+// at name and proves that qtype is not. It proves so for no QTYPE or
+// Meta-TYPE: a name with an NSEC has records.
 func (c nsecCandidate) deniesType(zoneName, name string, qtype uint16) bool {
-	return c.nsec.MatchesName(c.owner, name) && c.nsec.ProvesNoData(qtype) &&
-		deniesTypeAt(c.nsec, zoneName, name, qtype)
+	return !isQTypeOrMeta(qtype) && c.nsec.MatchesName(c.owner, name) &&
+		c.nsec.ProvesNoData(qtype) && deniesTypeAt(c.nsec, zoneName, name, qtype)
+}
+
+// showsEmptyNonTerminal reports whether c, which covers name, proves it to
+// be an empty non-terminal, a name that exists without records: its next
+// name is below it (RFC 4592 §2.2.2).
+func (c nsecCandidate) showsEmptyNonTerminal(name string) bool {
+	return isStrictSubdomain(c.nsec.NextDomain, name)
 }
 
 // nsecHandlers returns every NSEC RR in z. ownerName candidate is
@@ -217,8 +234,13 @@ type nsec3Candidate struct {
 }
 
 // deniesType reports whether c, a record of the zone named zoneName
-// already known to match H(name), proves that qtype is not at name.
+// already known to match H(name), proves that qtype is not at name. A
+// QTYPE or Meta-TYPE is denied only by an empty bitmap, that of an empty
+// non-terminal.
 func (c nsec3Candidate) deniesType(zoneName, name string, qtype uint16) bool {
+	if isQTypeOrMeta(qtype) && len(c.h.CoveredTypes) > 0 {
+		return false
+	}
 	return c.h.ProvesNoData(qtype) && deniesTypeAt(c.h, zoneName, name, qtype)
 }
 

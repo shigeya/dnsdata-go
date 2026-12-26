@@ -19,7 +19,10 @@ import (
 //     matching record, so the first shape covers it);
 //   - wildcard NODATA: qname does not exist, and the wildcard at its
 //     closest encloser exists without qtype (RFC 4035 §3.1.3.4,
-//     RFC 5155 §8.7).
+//     RFC 5155 §8.7), or is an empty non-terminal itself.
+//
+// For a QTYPE or Meta-TYPE, which no bitmap lists, only the proofs that
+// there are no records at all count ([isQTypeOrMeta]).
 //
 // On success the returned reason names the NSEC / NSEC3 record(s) that
 // produced the proof. Like [Verifier.proveNoDS], every candidate must
@@ -72,7 +75,7 @@ func (v *Verifier) proveNoDataWithNSEC(z *dnssec.Zone, zoneName, qname string, q
 	if covering == nil {
 		return false, ""
 	}
-	if isStrictSubdomain(covering.nsec.NextDomain, qname) {
+	if covering.showsEmptyNonTerminal(qname) {
 		return true, fmt.Sprintf("NSEC at %s covers empty non-terminal %s (next name %s is below it)",
 			covering.owner, qname, covering.nsec.NextDomain)
 	}
@@ -83,7 +86,8 @@ func (v *Verifier) proveNoDataWithNSEC(z *dnssec.Zone, zoneName, qname string, q
 	}
 	wildcard := wildcardAt(ce)
 	match := findNSEC(z, zoneName, candidates, func(c nsecCandidate) bool {
-		return c.deniesType(zoneName, wildcard, qtype)
+		return c.deniesType(zoneName, wildcard, qtype) ||
+			(c.covers(zoneName, wildcard) && c.showsEmptyNonTerminal(wildcard))
 	})
 	if match == nil {
 		return false, ""
@@ -97,16 +101,16 @@ func (v *Verifier) proveNoDataWithNSEC(z *dnssec.Zone, zoneName, qname string, q
 // the covering NSEC and qname: the longest ancestor of qname that is
 // also a suffix of either the NSEC's owner or its NextDomain.
 //
-// A covering NSEC whose next name is below qname proves qname is an
-// empty non-terminal, and an NSEC matching the wildcard proves the
-// wildcard exists; neither is NXDOMAIN.
+// A covering NSEC whose next name is below qname, or below the wildcard,
+// proves that name to be an empty non-terminal, and an NSEC matching the
+// wildcard proves the wildcard exists; none of them is NXDOMAIN.
 func (v *Verifier) proveNXDomainWithNSEC(z *dnssec.Zone, zoneName, qname string) (bool, string) {
 	candidates := nsecHandlers(z, qname)
 
 	covering := findNSEC(z, zoneName, candidates, func(c nsecCandidate) bool {
 		return c.covers(zoneName, qname)
 	})
-	if covering == nil || isStrictSubdomain(covering.nsec.NextDomain, qname) {
+	if covering == nil || covering.showsEmptyNonTerminal(qname) {
 		return false, ""
 	}
 
@@ -119,7 +123,7 @@ func (v *Verifier) proveNXDomainWithNSEC(z *dnssec.Zone, zoneName, qname string)
 	wildcard := wildcardAt(ce)
 
 	denial := findNSEC(z, zoneName, candidates, func(c nsecCandidate) bool {
-		return c.covers(zoneName, wildcard)
+		return c.covers(zoneName, wildcard) && !c.showsEmptyNonTerminal(wildcard)
 	})
 	if denial == nil {
 		return false, ""

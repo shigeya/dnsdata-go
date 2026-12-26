@@ -31,6 +31,7 @@ www.w A 192.0.2.11
 www.w MX 10 mail.test.
 u.w NS ns.u.test.
 *.wc CNAME www.child.test.
+s.*.we A 192.0.2.12
 d DNAME child.test.
 u NS ns.u.test.
 ns.u A 192.0.2.60
@@ -144,6 +145,13 @@ func TestDenialProof_HonestAnswers(t *testing.T) {
 		{"q.wc.test.", types.TypeA, isSecure, isSecure, optOut + "q.wc.test.", ""},
 		{"r.q.wc.test.", types.TypeA, isSecure, isSecure, optOut + "q.wc.test.", ""},
 		{"q.wc.test.", types.TypeMX, isNoData, isNoData, optOut + "q.wc.test.", ""},
+		// A wildcard that is an empty non-terminal exists (RFC 4592 §2.2.2),
+		// so the names it applies to have no data but are not NXDOMAIN.
+		{"q.we.test.", types.TypeA, isNoData, isNoData, optOut + "q.we.test.", ""},
+		{"r.q.we.test.", types.TypeA, isNoData, isNoData, optOut + "q.we.test.", ""},
+		{"*.we.test.", types.TypeA, isNoData, isNoData, isNoData, ""},
+		{"s.*.we.test.", types.TypeA, isSecure, isSecure, isSecure, ""},
+		{"r.*.we.test.", types.TypeA, isNXDomain, isNXDomain, optOut + "r.*.we.test.", ""},
 		// Aliases.
 		{"d.test.", types.TypeA, isNoData, isNoData, isNoData, ""},
 		{"d.test.", types.TypeDNAME, isSecure, isSecure, isSecure, ""},
@@ -373,6 +381,63 @@ func TestDenialProof_ChildDoesNotDenyItsDS(t *testing.T) {
 			if got := outcome(z.validate(t, r, m.mode, "child.test.", types.TypeDS)); !isRejected(got) {
 				t.Errorf("%s %s: %s", kind.name, m.name, got)
 			}
+		}
+	}
+}
+
+// Types of the range RFC 6895 §3.1 sets aside for QTYPEs and Meta-TYPEs,
+// which a type bitmap never lists (RFC 4034 §4.1.2), and the types on
+// either side of it.
+const (
+	typeBelowMeta = 127
+	typeFirstMeta = 128
+	typeAXFR      = 252
+	typeANY       = 255
+	typeAboveMeta = 256
+)
+
+// TestDenialProof_QTypeNotInBitmaps: a record that shows which types are
+// at a name does not show that a query for * has no data there (RFC 6840
+// §4.2), be it alone or next to every RRset of the name, which is what a
+// server that answers * gives. That a name has no records at all, or does
+// not exist, is still proven.
+func TestDenialProof_QTypeNotInBitmaps(t *testing.T) {
+	for _, kind := range denialKinds {
+		z := buildDenialZones(t, kind.nsec3)
+		for _, m := range containModes {
+			check := func(qname string, qtype uint16, records []*zone.ResourceRecord, isWanted func(string) bool) {
+				r := scripted{a: z.auth, name: qname, qtype: qtype, records: records}
+				if got := outcome(z.validate(t, r, m.mode, qname, qtype)); !isWanted(got) {
+					t.Errorf("%s %s %s type %d, %d records: %s", kind.name, m.name, qname, qtype, len(records), got)
+				}
+			}
+			is := func(want string) func(string) bool { return func(got string) bool { return got == want } }
+			for _, qname := range []string{"www.test.", "*.w.test.", "test.", "www.child.test."} {
+				var all []*zone.ResourceRecord
+				for _, rr := range z.tld.AllRecords() {
+					if rr.Label == qname {
+						all = append(all, rr)
+					}
+				}
+				for _, qtype := range []uint16{typeFirstMeta, typeAXFR, typeANY} {
+					check(qname, qtype, z.denials(), isRejected)
+					check(qname, qtype, joined(all, z.denials()), isRejected)
+				}
+			}
+			check("www.test.", typeBelowMeta, z.denials(), is(isNoData))
+			check("www.test.", typeAboveMeta, z.denials(), is(isNoData))
+			check("ent.test.", typeANY, z.denials(), is(isNoData))
+			check("*.we.test.", typeANY, z.denials(), is(isNoData))
+			if kind.optOut {
+				check("q.w.test.", typeANY, z.denials(), func(got string) bool {
+					return isRejected(got) || got == "insecure opt-out q.w.test."
+				})
+				check("nope.test.", typeANY, z.denials(), is("insecure opt-out nope.test."))
+				continue
+			}
+			check("q.w.test.", typeANY, z.denials(), isRejected)
+			check("q.we.test.", typeANY, z.denials(), is(isNoData))
+			check("nope.test.", typeANY, z.denials(), is(isNXDomain))
 		}
 	}
 }
