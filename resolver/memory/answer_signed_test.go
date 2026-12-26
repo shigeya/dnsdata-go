@@ -71,7 +71,7 @@ test. 86400 DS `+ds(t, tldK)+"\n")
 	return wildcardProof{auth: a, tld: tld, rootKSK: rootK}
 }
 
-// rewordings are other texts for value: with more behind it, and with
+// rewordings are other texts for value: with extra text after it, and with
 // numbers that a field cannot hold. A record sent with one of them can
 // still encode to the RDATA that was signed.
 func rewordings(value string) []string {

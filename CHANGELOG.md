@@ -38,9 +38,9 @@ a minor release.
 - **Records given to the verifier as text could say more than was signed**
   (UF-023). RRSIG dates outside the 32 bits of the field were read, so an
   expired signature could be made to look current; the target of an alias
-  and the value of an answer could include text behind the signed data. The
-  DoH, DoT and authoritative resolvers read records off the wire and are not
-  affected. Affects v0.1.0 through v0.20.0.
+  and the value of an answer could include extra text after the signed data.
+  The DoH, DoT and authoritative resolvers read records off the wire and are
+  not affected. Affects v0.1.0 through v0.20.0.
 - The TTL reported with a Secure answer could be longer than the signed one,
   with every resolver (UF-023, RFC 4035 §5.3.3). Affects v0.7.0, the first
   with `Result.Answer`, through v0.20.0.

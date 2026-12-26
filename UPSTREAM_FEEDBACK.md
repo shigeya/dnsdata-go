@@ -73,7 +73,7 @@ work shows as v0.4.0.
 | [UF-020](#uf-020) | The low-level RRSIG checks accept an RRSIG whose rebuilt wildcard owner is not within its signer, so with the DNSKEYs of several zones in one zone object a child zone's key signs data at a name in the parent | `dnssec/dnssec_zone.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
 | [UF-021](#uf-021) | The keys the verifier uses are not always the keys it verified: a DNSKEY under another spelling of the zone's name, an unverified DS in the parent, a second DNSKEY answer | `zone/dns_zone.ts`, `verifier/chain.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
 | [UF-022](#uf-022) | NSEC, NSEC3 and RRSIG records are accepted in denial and wildcard proofs where they prove nothing | `verifier/negative.ts`, `verifier/leaf_negative.ts`, `verifier/wildcard.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
-| [UF-023](#uf-023) | For a record given as text, the verifier uses or returns more than the octets its signature covers: RRSIG dates (in dnsdata-js every number) wider than their field, text behind an alias target or a value, the TTL received | `dnssec/rrsig.ts`, `verifier/alias.ts`, `verifier/answer.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
+| [UF-023](#uf-023) | For a record given as text, the verifier uses or returns more than the octets its signature covers: RRSIG dates (in dnsdata-js every number) wider than their field, extra text after an alias target or a value, the TTL received | `dnssec/rrsig.ts`, `verifier/alias.ts`, `verifier/answer.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
 
 UF status legend:
 
