@@ -33,7 +33,8 @@ a minor release.
   a query of type CNAME or `*` is not decided by what is at the target of a
   CNAME, nor one of type CNAME by what is at that of a DNAME; and the NSEC of
   the parent zone is not the Secure answer to a query for the NSEC at a
-  delegation. Affects v0.2.0 through v0.20.0.
+  delegation. Affects v0.2.0 through v0.20.0, and v0.1.0 for the last of
+  these.
 - **Records given to the verifier as text could say more than was signed**
   (UF-023). RRSIG dates outside the 32 bits of the field were read, so an
   expired signature could be made to look current; the target of an alias
