@@ -2,7 +2,9 @@ package dnssec
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
+	"math"
 	"regexp"
 	"strconv"
 	"strings"
@@ -131,14 +133,18 @@ func rrsigLabels(owner string) uint8 {
 
 // parseDatetime accepts both the YYYYMMDDhhmmss (UTC) form preferred by
 // RFC 4034 §3.2 and a bare uint32 epoch-seconds form. Returns Unix
-// seconds.
+// seconds, always a value the 32-bit field holds: a date outside its range
+// would be signed as one 2^32 seconds away.
 func parseDatetime(s string) (int64, error) {
 	if len(s) == 14 {
 		t, err := time.Parse("20060102150405", s)
 		if err != nil {
 			return 0, err
 		}
-		return t.UTC().Unix(), nil
+		if t.Unix() < 0 || t.Unix() > math.MaxUint32 {
+			return 0, errors.New("date out of range")
+		}
+		return t.Unix(), nil
 	}
 	v, err := strconv.ParseUint(s, 10, 32)
 	if err != nil {

@@ -5,6 +5,7 @@ import (
 
 	"github.com/shigeya/dnsdata-go/dnssec"
 	"github.com/shigeya/dnsdata-go/internal/dnsname"
+	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
 )
@@ -38,7 +39,12 @@ func signedValue(rr *zone.ResourceRecord, rdata []byte) string {
 	if err != nil {
 		text = wire.FormatGenericRData(rdata)
 	}
-	return spelledAs(text, rr.Value)
+	switch rr.Type {
+	case types.TypeNS, types.TypeCNAME, types.TypePTR, types.TypeDNAME, types.TypeMX, types.TypeSOA, types.TypeSRV, types.TypeNSEC:
+		// Case has a meaning in none of the fields next to the names.
+		return spelledAs(text, rr.Value)
+	}
+	return text
 }
 
 // signedName returns the name received as name, in an owner or a signer

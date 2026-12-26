@@ -240,6 +240,92 @@ func TestSignedAnswer_TTLUntilExpiry(t *testing.T) {
 	}
 }
 
+// TestSignedAnswer_ShiftedValidity: the validity window that is checked is
+// the one that was signed. A date 2^32 seconds away encodes to the same
+// octets, but it is no value of the field.
+func TestSignedAnswer_ShiftedValidity(t *testing.T) {
+	const cycle = 1 << 32 * time.Second
+	date := func(at time.Time) string { return at.UTC().Format("20060102150405") }
+	w := buildSignedAnswers(t)
+	anchors, err := signer.RootAnchors(w.rootKSK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		what                  string
+		clock                 time.Time
+		inception, expiration time.Time
+	}{
+		{"expired", expiration.AddDate(1, 0, 0), inception, expiration.Add(cycle)},
+		{"not yet valid", inception.AddDate(-1, 0, 0), inception.Add(-cycle), expiration},
+	} {
+		r := shiftedSigs{w.auth, " " + date(tc.expiration) + " " + date(tc.inception) + " "}
+		for _, m := range containModes {
+			v, err := verifier.NewVerifier(verifier.WithResolver(r), verifier.WithTrustAnchors(anchors), verifier.WithZoneHandlers(),
+				verifier.WithCutDiscovery(m.mode), verifier.WithClock(func() time.Time { return tc.clock }))
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, q := range []question{{"a.test.", types.TypeA}, {"gone.test.", types.TypeA}, {"a.test.", types.TypeMX}} {
+				if got := outcome(validate(t, v, q.name, q.qtype)); !isRejected(got) {
+					t.Errorf("%s %s: %s %s = %s", tc.what, m.name, q.name, types.RRTypeName(q.qtype), got)
+				}
+			}
+		}
+	}
+}
+
+// shiftedSigs answers as the authority does, with window in place of the
+// expiration and inception fields of every RRSIG.
+type shiftedSigs struct {
+	a      verifier.Resolver
+	window string
+}
+
+func (r shiftedSigs) Query(ctx context.Context, name string, qtype uint16) (resolver.Response, error) {
+	resp, err := r.a.Query(ctx, name, qtype)
+	signed := fmt.Sprintf(" %d %d ", expiration.Unix(), inception.Unix())
+	for i, rr := range resp.Records {
+		if rr.Type == types.TypeRRSIG {
+			resp.Records[i] = relabel(rr, rr.Label)
+			resp.Records[i].Value = strings.Replace(rr.Value, signed, r.window, 1)
+		}
+	}
+	return resp, err
+}
+
+// TestSignedAnswer_CaseOutsideNames: only the letter case of a name is
+// kept as received. A record that carries its RDATA and another text for
+// it is answered as the RDATA.
+func TestSignedAnswer_CaseOutsideNames(t *testing.T) {
+	w := buildSignedAnswers(t)
+	q := question{"https.test.", types.TypeHTTPS}
+	e := edits{q: func(records []*zone.ResourceRecord, _ int) []*zone.ResourceRecord {
+		rdata := []byte{0, 1, 0, 0, 1, 0, 3, 2, 'h', '2'}
+		rr, err := zone.NewResourceRecordWithRData(q.name, 3600, "IN", q.qtype, "1 . alpn=H2", rdata)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return append(ofType(records, types.TypeRRSIG), rr)
+	}}
+	anchors, err := signer.RootAnchors(w.rootKSK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := verifier.NewVerifier(verifier.WithResolver(edited{w.auth, e, map[question]int{}}),
+		verifier.WithTrustAnchors(anchors), verifier.WithClock(func() time.Time { return now }))
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := validate(t, v, q.name, q.qtype)
+	if res.Answer == nil {
+		t.Fatalf("%s, no answer", outcome(res))
+	}
+	if got := res.Answer.Records[0].Value; !strings.Contains(got, "h2") {
+		t.Errorf("value %q, want that of the RDATA", got)
+	}
+}
+
 // withTTL answers as the authority does, with ttl on every record.
 type withTTL struct {
 	a   verifier.Resolver

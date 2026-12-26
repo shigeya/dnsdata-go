@@ -121,6 +121,30 @@ func TestParseRRSig_DatetimeFormats(t *testing.T) {
 	}
 }
 
+// TestParseRRSig_DateRange: a date is read only when the field, seconds
+// since 1970 in 32 bits, can hold it (RFC 4034 §3.1.5).
+func TestParseRRSig_DateRange(t *testing.T) {
+	for date, want := range map[string]int64{
+		"19700101000000": 0,
+		"21060207062815": 4294967295,
+		"4294967295":     4294967295,
+		"19691231235959": -1,
+		"21060207062816": -1,
+		"21490107062816": -1,
+		"4294967296":     -1,
+	} {
+		s, err := dnssec.ParseRRSig(newRRSIGRR(t), strings.Replace(sampleRRSIGValue, "20121201000000", date, 1))
+		switch {
+		case want < 0 && err == nil:
+			t.Errorf("%s: read as %d, want an error", date, s.Expire)
+		case want >= 0 && err != nil:
+			t.Errorf("%s: %v", date, err)
+		case want >= 0 && s.Expire != want:
+			t.Errorf("%s: %d, want %d", date, s.Expire, want)
+		}
+	}
+}
+
 func TestRRSig_RDataDigestTarget(t *testing.T) {
 	rr := newRRSIGRR(t)
 	s, err := dnssec.ParseRRSig(rr, sampleRRSIGValue)
