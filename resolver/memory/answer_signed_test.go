@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -275,6 +276,118 @@ func TestSignedAnswer_ShiftedValidity(t *testing.T) {
 	}
 }
 
+// TestSignedAnswer_OneClass: an RRset has one class, which its signatures
+// cover, so one of its records sent in another class is not answered.
+func TestSignedAnswer_OneClass(t *testing.T) {
+	w := buildSignedAnswers(t)
+	q := question{"a.test.", types.TypeA}
+	for changed := range 2 {
+		e := edits{q: func(records []*zone.ResourceRecord, _ int) []*zone.ResourceRecord {
+			a := ofType(records, types.TypeA)
+			a[changed] = relabel(a[changed], q.name)
+			a[changed].Class = types.ClassCHAOS
+			return append(a, ofType(records, types.TypeRRSIG)...)
+		}}
+		for _, m := range containModes {
+			if got := answerText(w.validate(t, edited{w.auth, e, map[question]int{}}, m.mode, q.name, q.qtype)); !isRejected(got) {
+				t.Errorf("%s, record %d in another class: %s", m.name, changed, got)
+			}
+		}
+	}
+}
+
+// TestSignedAnswer_OnlyVerifiedSignatures: a signature that does not verify
+// is not listed with the ones that do.
+func TestSignedAnswer_OnlyVerifiedSignatures(t *testing.T) {
+	w := buildSignedAnswers(t)
+	q := question{"a.test.", types.TypeA}
+	e := edits{q: func(records []*zone.ResourceRecord, _ int) []*zone.ResourceRecord {
+		sig := ofType(records, types.TypeRRSIG)[0]
+		return append([]*zone.ResourceRecord{brokenSig(sig, map[int]string{sigFieldOriginalTTL: "7200"})}, records...)
+	}}
+	for _, m := range containModes {
+		res := w.validate(t, edited{w.auth, e, map[question]int{}}, m.mode, q.name, q.qtype)
+		if res.Answer == nil || len(res.Answer.Signatures) != 1 || res.Answer.Records[0].TTL != 3600 {
+			t.Errorf("%s: %s, answer %+v, want the one signature that verifies", m.name, outcome(res), res.Answer)
+		}
+	}
+}
+
+// sigFieldOriginalTTL is the index of that field in an RRSIG's
+// presentation form.
+const sigFieldOriginalTTL = 3
+
+// TestSignedAnswer_NumbersOutOfRange: a number a field cannot hold, equal
+// to the signed one in the bits that it can, is not read as either of the
+// two. Each number in the DNSSEC records of the answers is raised in turn.
+func TestSignedAnswer_NumbersOutOfRange(t *testing.T) {
+	const fields = 7 // of an RRSIG, the most numbers a record has next to each other
+	for _, kind := range denialKinds {
+		z := buildDenialZones(t, kind.nsec3)
+		for _, m := range containModes {
+			for _, q := range []question{
+				{"www.test.", types.TypeA}, {"www.test.", types.TypeTXT}, {"nope.test.", types.TypeA}, {"q.w.test.", types.TypeA},
+				{"www.child.test.", types.TypeA}, {"u.test.", types.TypeA}, {"child.test.", types.TypeDNSKEY},
+			} {
+				want := answerText(z.validate(t, z.auth, m.mode, q.name, q.qtype))
+				for _, rrtype := range []uint16{types.TypeRRSIG, types.TypeDS, types.TypeDNSKEY, types.TypeNSEC3} {
+					for field := range fields {
+						for _, more := range []uint64{1 << 8, 1 << 16, 1 << 32} {
+							for _, isAdded := range []bool{false, true} {
+								r := raisedNumbers{z.auth, rrtype, field, more, isAdded}
+								res, err := z.verifier(t, r, m.mode).Validate(context.Background(), q.name, q.qtype)
+								if err != nil {
+									continue // the record does not parse
+								}
+								if got := answerText(res); got != want && !isRejected(got) {
+									t.Errorf("%s %s %s %s, %s field %d + %d, added %t: %q, want %q", kind.name, m.name, q.name,
+										types.RRTypeName(q.qtype), types.RRTypeName(rrtype), field, more, isAdded, got, want)
+								}
+							}
+						}
+					}
+				}
+			}
+		}
+	}
+}
+
+// raisedNumbers answers as the authority does, with more added to one
+// field of every record of a type, in its place or next to it.
+type raisedNumbers struct {
+	a       verifier.Resolver
+	rrtype  uint16
+	field   int
+	more    uint64
+	isAdded bool
+}
+
+func (r raisedNumbers) Query(ctx context.Context, name string, qtype uint16) (resolver.Response, error) {
+	resp, err := r.a.Query(ctx, name, qtype)
+	var out []*zone.ResourceRecord
+	for _, rr := range resp.Records {
+		words := strings.Fields(rr.Value)
+		if rr.Type != r.rrtype || r.field >= len(words) {
+			out = append(out, rr)
+			continue
+		}
+		n, notNumber := strconv.ParseUint(words[r.field], 10, 32)
+		if notNumber != nil {
+			out = append(out, rr)
+			continue
+		}
+		if r.isAdded {
+			out = append(out, rr)
+		}
+		words[r.field] = strconv.FormatUint(n+r.more, 10)
+		raised := relabel(rr, rr.Label)
+		raised.Value = strings.Join(words, " ")
+		out = append(out, raised)
+	}
+	resp.Records = out
+	return resp, err
+}
+
 // shiftedSigs answers as the authority does, with window in place of the
 // expiration and inception fields of every RRSIG.
 type shiftedSigs struct {
@@ -357,6 +470,10 @@ func TestSignedAnswer_TTL(t *testing.T) {
 		}
 		if res.Answer == nil || res.Answer.Records[0].TTL != want {
 			t.Errorf("TTL %d: answer %+v, want TTL %d", ttl, res.Answer, want)
+		}
+		res = w.validate(t, r, verifier.CutByLabel, "a.dn.test.", types.TypeA)
+		if len(res.Aliases) != 1 || res.Aliases[0].Type != "dname" || res.Aliases[0].TTL != want {
+			t.Errorf("TTL %d: aliases %+v, want a DNAME with TTL %d", ttl, res.Aliases, want)
 		}
 		res = w.validate(t, r, verifier.CutByLabel, "a.test.", types.TypeMX)
 		if res.NegativeSOA == nil || res.NegativeSOA.TTL != want || res.NegativeSOA.NegativeTTL != want {

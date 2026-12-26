@@ -37,7 +37,9 @@ const (
 	// VerdictInsecure means the chain reached a zone that is
 	// provably unsigned (NSEC/NSEC3 proof of no-DS from the parent),
 	// and that zone signed the requested rrset only as cleartext —
-	// no DNSSEC assertion is made.
+	// no DNSSEC assertion is made. It is also the verdict when a proof
+	// leaves open whether there is such a zone (NSEC3 Opt-Out,
+	// [CodeOptOut]).
 	VerdictInsecure
 
 	// VerdictBogus means signatures or chain links were present but

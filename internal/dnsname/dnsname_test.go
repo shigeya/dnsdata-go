@@ -10,6 +10,18 @@ import (
 	"github.com/shigeya/dnsdata-go/wire"
 )
 
+// TestAsciiLower: letters outside ASCII that a Unicode mapping takes to an
+// ASCII one, or to a lower-case one, are left as they are (RFC 4343).
+func TestAsciiLower(t *testing.T) {
+	for in, want := range map[string]string{
+		"aZ-9.": "az-9.", "\u212a\u017fS": "\u212a\u017fs", "\u00c9T\u00c9": "\u00c9t\u00c9", "\xc0A": "\xc0a",
+	} {
+		if got := dnsname.AsciiLower(in); got != want {
+			t.Errorf("AsciiLower(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
 func TestCanonical(t *testing.T) {
 	for _, tc := range []struct{ name, want string }{
 		{"", "."},
