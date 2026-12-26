@@ -148,6 +148,11 @@ func (s scripted) Query(ctx context.Context, name string, qtype uint16) (resolve
 
 func (w wildcardProof) validate(t *testing.T, r verifier.Resolver, mode verifier.CutDiscovery, qname string, qtype uint16) *verifier.Result {
 	t.Helper()
+	return validate(t, w.verifier(t, r, mode), qname, qtype)
+}
+
+func (w wildcardProof) verifier(t *testing.T, r verifier.Resolver, mode verifier.CutDiscovery) *verifier.Verifier {
+	t.Helper()
 	anchors, err := signer.RootAnchors(w.rootKSK)
 	if err != nil {
 		t.Fatal(err)
@@ -162,7 +167,7 @@ func (w wildcardProof) validate(t *testing.T, r verifier.Resolver, mode verifier
 	if err != nil {
 		t.Fatal(err)
 	}
-	return validate(t, v, qname, qtype)
+	return v
 }
 
 func joined(sets ...[]*zone.ResourceRecord) []*zone.ResourceRecord {

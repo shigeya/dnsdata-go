@@ -269,7 +269,7 @@ func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, cu
 		if failed != nil {
 			return failed, nil
 		}
-		answer, err := buildAnswer(currentZone, currentName, qname, qtype)
+		answer, err := v.buildAnswer(currentZone, currentName, qname, qtype)
 		if err != nil {
 			return nil, err
 		}
@@ -302,7 +302,7 @@ func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, cu
 		return &hopOutcome{
 			Verdict:        VerdictSecureNoData,
 			NegativeReason: reason,
-			NegativeSOA:    negativeSOA(currentZone, currentName),
+			NegativeSOA:    v.negativeSOA(currentZone, currentName),
 		}, nil
 	}
 	if proven, reason, span := v.proveNXDomain(currentZone, currentName, qname); span != nil {
@@ -311,7 +311,7 @@ func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, cu
 		return &hopOutcome{
 			Verdict:        VerdictSecureNXDomain,
 			NegativeReason: reason,
-			NegativeSOA:    negativeSOA(currentZone, currentName),
+			NegativeSOA:    v.negativeSOA(currentZone, currentName),
 		}, nil
 	}
 	return &hopOutcome{Verdict: VerdictIndeterminate}, nil

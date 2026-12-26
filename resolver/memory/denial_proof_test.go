@@ -2,9 +2,11 @@ package memory_test
 
 import (
 	"context"
+	"encoding/base32"
 	"strings"
 	"testing"
 
+	"github.com/shigeya/dnsdata-go/dnssec"
 	"github.com/shigeya/dnsdata-go/dnssec/signer"
 	"github.com/shigeya/dnsdata-go/resolver"
 	"github.com/shigeya/dnsdata-go/resolver/memory"
@@ -337,6 +339,51 @@ func TestDenialProof_ExpandedNSECDeniesNothing(t *testing.T) {
 			r := scripted{a: z.auth, name: "www.w.test.", qtype: tc.qtype, records: tc.records, noDS: true}
 			if got := outcome(z.validate(t, r, m.mode, "www.w.test.", tc.qtype)); !isRejected(got) {
 				t.Errorf("%s %s: %s", m.name, tc.what, got)
+			}
+		}
+	}
+}
+
+// TestDenialProof_ExpandedNSEC3DeniesNothing: the same for an NSEC3. No
+// signer makes one at a wildcard, so this one is signed by hand with the
+// zone's key. It lists only MX at www.test., which has an A as well.
+func TestDenialProof_ExpandedNSEC3DeniesNothing(t *testing.T) {
+	z := buildDenialZones(t, &signer.NSEC3Options{})
+	hash, err := dnssec.ComputeNSEC3Hash("www.test.", 1, 0, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	next := base32.HexEncoding.WithPadding(base32.NoPadding).EncodeToString(hash)
+	_, key := seededKey(t, "test.", "test-ksk")
+	made := record(t, "*.test.", types.TypeNSEC3, "1 0 0 - "+next+" MX RRSIG")
+	sig := signedBy(t, key, "test.", made)
+	at := strings.ToLower(next) + ".test."
+	records := []*zone.ResourceRecord{relabel(made, at), relabel(sig, at)}
+	for _, m := range containModes {
+		// Without DS answers, which carry the zone's own NSEC3 at that hash.
+		r := scripted{a: z.auth, name: "www.test.", qtype: types.TypeA, records: records, noDS: true}
+		if got := outcome(z.validate(t, r, m.mode, "www.test.", types.TypeA)); !isRejected(got) {
+			t.Errorf("%s: %s", m.name, got)
+		}
+	}
+}
+
+// TestDenialProof_NSEC3WithoutOptOutGoesFirst: a zone changing its NSEC3
+// parameters has two chains, and only one may have the Opt-Out flag. The
+// other proves that a name does not exist, whichever record comes first.
+func TestDenialProof_NSEC3WithoutOptOutGoesFirst(t *testing.T) {
+	plain := buildDenialZones(t, &signer.NSEC3Options{Salt: []byte{0xab}})
+	optOut := buildDenialZones(t, &signer.NSEC3Options{OptOut: true})
+	const tries = 8 // the order of a zone's records varies
+	for _, m := range containModes {
+		for i := range tries {
+			records := joined(optOut.denials(), plain.denials())
+			if i%2 == 1 {
+				records = joined(plain.denials(), optOut.denials())
+			}
+			r := scripted{a: plain.auth, name: "nope.test.", qtype: types.TypeA, records: records}
+			if got := outcome(plain.validate(t, r, m.mode, "nope.test.", types.TypeA)); got != isNXDomain {
+				t.Errorf("%s: %s, want %s", m.name, got, isNXDomain)
 			}
 		}
 	}

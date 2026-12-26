@@ -104,12 +104,19 @@ func spellings(name string) map[string]string {
 // outsider is a key of no zone, as a DNSKEY record owned by owner.
 func outsider(t *testing.T, owner string) (*zone.ResourceRecord, *dnssec.DNSKey) {
 	t.Helper()
-	rr, err := fixedKey(t, identityZone, outsiderSeed, signer.FlagsKSK).DNSKEYRecord(3600)
+	return seededKey(t, owner, outsiderSeed)
+}
+
+// seededKey is the key of [fixedKey] as a DNSKEY record owned by owner,
+// and as a key to sign with.
+func seededKey(t *testing.T, owner, seed string) (*zone.ResourceRecord, *dnssec.DNSKey) {
+	t.Helper()
+	rr, err := fixedKey(t, identityZone, seed, signer.FlagsKSK).DNSKEYRecord(3600)
 	if err != nil {
 		t.Fatal(err)
 	}
 	rr = relabel(rr, owner)
-	d := sha256.Sum256([]byte(outsiderSeed))
+	d := sha256.Sum256([]byte(seed))
 	priv, err := ecdsa.ParseRawPrivateKey(elliptic.P256(), d[:])
 	if err != nil {
 		t.Fatal(err)
@@ -132,7 +139,7 @@ func signedBy(t *testing.T, key *dnssec.DNSKey, signerName string, rrset ...*zon
 		dz.AddRR(relabel(rr, owner))
 	}
 	sig := &dnssec.RRSig{
-		TypeCovered: rrtype, Algorithm: key.Algorithm, Labels: uint8(dnssec.LabelCount(owner)), OriginalTTL: 3600,
+		TypeCovered: rrtype, Algorithm: key.Algorithm, Labels: uint8(dnssec.LabelCount(strings.TrimPrefix(owner, "*."))), OriginalTTL: 3600,
 		Expire: expiration.Unix(), Inception: inception.Unix(), KeyTag: key.KeyTag, Signer: signerName,
 	}
 	digest, err := dz.CreateDigestTarget(sig, owner, rrtype)

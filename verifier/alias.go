@@ -25,23 +25,16 @@ func isInvalidAliasTarget(normalised string) bool {
 // other text in the value can lead elsewhere. A value that does not encode
 // is returned as it is; its rrset does not verify.
 func aliasTarget(z *dnssec.Zone, rr *zone.ResourceRecord) string {
-	var b wire.Builder
-	if err := rr.WireBodyWith(z.Registry(), &b); err != nil {
+	rdata, err := signedRData(z, rr)
+	if err != nil || len(rdata) == 0 {
 		return normalizeQName(rr.Value)
 	}
-	body := b.Clone()
-	if len(body) <= rdLengthOctets {
-		return normalizeQName(rr.Value)
-	}
-	target, err := wire.WireToDomainName(body[rdLengthOctets:])
+	target, err := wire.WireToDomainName(rdata)
 	if err != nil {
 		return normalizeQName(rr.Value)
 	}
 	return normalizeQName(target)
 }
-
-// rdLengthOctets is the size of the RDLENGTH that starts a wire body.
-const rdLengthOctets = 2
 
 // tryCNAME looks for a CNAME rrset at qname inside currentZone, verifies
 // its signature against currentZone's keys, and packages it as an
@@ -81,7 +74,7 @@ func (v *Verifier) tryCNAME(currentZone *dnssec.Zone, currentName, qname string,
 		From:     qname,
 		Target:   target,
 		Zone:     currentName,
-		TTL:      minTTL(rrset),
+		TTL:      v.signedTTL(minTTL(rrset), verifiedSigs(currentZone, currentName, qname, types.TypeCNAME)),
 		Wildcard: wc,
 	}
 	return alias, &hopOutcome{Verdict: VerdictSecure, Alias: alias}, nil
@@ -133,7 +126,7 @@ func (v *Verifier) tryDNAME(currentZone *dnssec.Zone, currentName, qname string,
 			From:     anc,
 			Target:   synth,
 			Zone:     currentName,
-			TTL:      minTTL(rrset),
+			TTL:      v.signedTTL(minTTL(rrset), verifiedSigs(currentZone, currentName, anc, types.TypeDNAME)),
 			Wildcard: wc,
 		}
 		return alias, &hopOutcome{Verdict: VerdictSecure, Alias: alias}, nil

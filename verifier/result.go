@@ -111,10 +111,13 @@ type Answer struct {
 	Signatures []AnswerSignature `json:"signatures"`
 }
 
-// AnswerRecord is one record of a validated RRset. Value is the
-// presentation form as received (RFC 3597 `\# …` for types the library
-// does not decode); RData is the RDATA octets the signature covered
-// (encoded to JSON as base64).
+// AnswerRecord is one record of a validated RRset. RData is the RDATA
+// octets the signature covered (encoded to JSON as base64) and Value their
+// presentation form (RFC 3597 `\# …` for types the library does not
+// decode), with the letter case of names as received; other text a value
+// was received with is not part of it. TTL is the one received, but not
+// above the signed original TTL nor the time until the signature expires
+// (RFC 4035 §5.3.3).
 type AnswerRecord struct {
 	Name  string `json:"name"`
 	TTL   uint32 `json:"ttl"`
@@ -136,8 +139,8 @@ type AnswerSignature struct {
 }
 
 // NegativeSOA is the signature-verified SOA behind a secure negative
-// answer. TTL is the SOA record's TTL as received (as for
-// [AnswerRecord.TTL]); Minimum is the SOA's MINIMUM field; NegativeTTL
+// answer. TTL is the SOA record's TTL, bounded as
+// [AnswerRecord.TTL] is; Minimum is the SOA's MINIMUM field; NegativeTTL
 // is the smaller of the two, how long the negative answer may be
 // cached (RFC 2308 §5).
 type NegativeSOA struct {
@@ -184,8 +187,9 @@ type AliasStep struct {
 	// Zone is the zone that signed this alias record.
 	Zone string `json:"zone"`
 
-	// TTL is the TTL of the signed CNAME or DNAME record as received
-	// (the smallest, should the RRset hold several). For a DNAME hop it
+	// TTL is the TTL of the signed CNAME or DNAME record (the smallest,
+	// should the RRset hold several), bounded as [AnswerRecord.TTL] is.
+	// For a DNAME hop it
 	// is the DNAME's TTL, not that of the CNAME synthesised from it.
 	TTL uint32 `json:"ttl"`
 
