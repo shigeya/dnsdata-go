@@ -70,6 +70,10 @@ work shows as v0.4.0.
 | [UF-017](#uf-017) | A delegation whose DS RRset holds no DS with an implemented algorithm and digest type is Bogus (`ds-mismatch`, or an unsupported-algorithm error for an Ed448 DS) instead of Insecure (RFC 4035 §5.2, RFC 6840 §5.2). Fixed narrowly: Insecure `no-ds` only when no DS is usable | `verifier/chain.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
 | [UF-018](#uf-018) | The default DoH providers are Google, Cloudflare, Quad9 in dnsdata-js but Cloudflare, Google, Quad9 in Go (since `3a8b8a4`), so a client without providers asks a different one first | `resolver/doh/client.ts` (`default_providers`) | drift | fixed in dnsdata-js; dnsdata-rs affected, same order (Cloudflare, Google; no Quad9) | — | main | same order |
 | [UF-019](#uf-019) | The reason code `no-ds` covered three kinds of insecure delegation: a DS proven absent, an Opt-Out NSEC3 covering the child (which proves no signed delegation, not an absent DS), and a DS RRset with no usable DS (UF-017). Fixed: the new codes `opt-out` and `ds-unsupported`, with the same sentinel, which changes JSON values | `verifier/negative.ts`, `verifier/chain.ts`, `verifier/reason.ts` | api-shape | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
+| [UF-020](#uf-020) | The low-level RRSIG checks accept an RRSIG whose rebuilt wildcard owner is not within its signer, so with the DNSKEYs of several zones in one zone object a child zone's key signs data at a name in the parent | `dnssec/dnssec_zone.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
+| [UF-021](#uf-021) | The keys the verifier uses are not always the keys it verified: a DNSKEY under another spelling of the zone's name, an unverified DS in the parent, a second DNSKEY answer | `zone/dns_zone.ts`, `verifier/chain.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
+| [UF-022](#uf-022) | NSEC, NSEC3 and RRSIG records are accepted in denial and wildcard proofs where they prove nothing | `verifier/negative.ts`, `verifier/leaf_negative.ts`, `verifier/wildcard.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
+| [UF-023](#uf-023) | For a record given as text, the verifier uses or returns more than the octets its signature covers: RRSIG dates (in dnsdata-js every number) wider than their field, text behind an alias target or a value, the TTL received | `dnssec/rrsig.ts`, `verifier/alias.ts`, `verifier/answer.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
 
 UF status legend:
 
@@ -613,6 +617,46 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 **dnsdata-rs:** the same, with `ReasonCode::OptOut` / `ReasonCode::DsUnsupported` and `#[non_exhaustive]`. The verifier golden from Go gains an Opt-Out scenario (`nsec3-opt-out`, Insecure `opt-out`), and its `ds-unknown-algorithm` scenario is now `ds-unsupported`.
 
 **Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (all on main).
+
+---
+
+## UF-020
+
+### An RRSIG could authenticate a name outside its signer's zone
+
+**Problem.** `CheckRRSIG` verified an RRSIG over the owner name rebuilt from its Labels field without asking whether the RRset's name and that owner are within the signer's zone (RFC 4035 §5.3.1; draft-zhang-dnssec-wildcard-validation-03 §4.1; "Mind the Gap", arXiv 2512.11431). A caller that holds the DNSKEYs of several zones in one `dnssec.Zone` could accept data at a name in a parent zone signed by a child zone's key. The verifier already rejected data of this shape.
+
+**Fix.** `signerContains` (`dnssec/sigcheck.go`) checks both names before the key lookup. Tests: `dnssec/containment_test.go`, `resolver/memory/signer_containment_test.go`.
+
+---
+
+## UF-021
+
+### The verifier used keys it had not verified
+
+**Problem.** Three ways for a DNSKEY to sign a zone's data without being in the RRset that chained to the DS: `zone.Zone` kept RRsets apart by the exact spelling of the owner name while the verifier compared names without regard to case; the child zone could look up DS records in the parent that had not been verified; and a DNSKEY query at an apex asked for the keys a second time.
+
+**Fix.** `internal/dnsname` gives a name one spelling, by which `zone.Zone` keeps its RRsets and all packages compare names. `withVerifiedKeys` keeps only the keys of the verified RRset, `applyRecords` adds none to them, and the child zone has no parent pointer. Tests: `resolver/memory/key_identity_test.go`.
+
+---
+
+## UF-022
+
+### Denial and wildcard proofs from records that prove nothing
+
+**Problem.** The proofs used the Labels field of an RRSIG that had not verified, an NSEC that shows an empty non-terminal, an NSEC expanded from a wildcard, the parent's records below a delegation or a DNAME, an Opt-Out NSEC3 without the closest encloser proof, and a type bitmap for a query of type `*` (RFC 4035 §5.3.4, §5.4; RFC 5155 §8; RFC 6840 §4).
+
+**Fix.** `verifier/negative.go`, `leaf_negative.go` and `wildcard.go` check what each record can prove; see the CHANGELOG for the verdicts that change. Tests: `resolver/memory/wildcard_proof_test.go`, `denial_proof_test.go`, `denial_forged_test.go`.
+
+---
+
+## UF-023
+
+### What a Result says about a record was the text received
+
+**Problem.** A record in presentation form can hold more than the RDATA it encodes to. RRSIG dates outside 32 bits were compared as written and signed as cut (in dnsdata-js the same held for every number of a record); the target of an alias and `AnswerRecord.Value` were read from the text; and the TTL was the one received, not bounded by the signed one (RFC 4035 §5.3.3). Except for the TTL this needs a resolver or cache that passes text.
+
+**Fix.** `parseDatetime` rejects dates out of range, and `verifier/signed.go` derives the target, the value, the names and the TTL from the verified data. Tests: `resolver/memory/answer_signed_test.go`.
 
 ---
 
