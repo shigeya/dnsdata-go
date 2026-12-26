@@ -14,7 +14,7 @@ import (
 // next-closer name is not proven absent (RFC 4035 §5.3.4). The terminal
 // answer and each alias hop go through it.
 func (v *Verifier) provenWildcard(z *dnssec.Zone, zoneName, owner string, rrtype uint16) (*WildcardInfo, *hopOutcome) {
-	wc := detectWildcard(z, owner, rrtype)
+	wc := detectWildcard(z, zoneName, owner, rrtype)
 	if wc == nil {
 		return nil, nil
 	}
@@ -28,34 +28,39 @@ func (v *Verifier) provenWildcard(z *dnssec.Zone, zoneName, owner string, rrtype
 	return wc, nil
 }
 
-// detectWildcard reports whether the (qname, qtype) rrset in z was
-// produced by wildcard expansion, by comparing the covering RRSIG's
-// Labels field with qname's label count (RFC 4034 §3.1.3,
-// RFC 4035 §5.3.2).
+// detectWildcard reports whether the verified (qname, qtype) rrset of z,
+// the zone named zoneName, was produced by wildcard expansion, by
+// comparing the Labels field of its RRSIGs with qname's label count
+// (RFC 4034 §3.1.3, RFC 4035 §5.3.2). Only the RRSIGs by zoneName that
+// verify are used: the Labels field of any other is not authenticated.
+//
+// Of several, the largest Labels field decides. One equal to qname's
+// label count signs the rrset at qname itself; otherwise a wildcard with
+// more labels exists only below a name that rules out one with fewer.
 //
 // Returns nil when no synthesis is detectable. Returns a populated
 // [WildcardInfo] (still without ProofReason) when synthesis is
 // observed; the caller is expected to verify non-existence of the
 // next-closer name before promoting it to Result.
-func detectWildcard(z *dnssec.Zone, qname string, qtype uint16) *WildcardInfo {
-	sigs := z.FindRRSIGs(qname, qtype, "")
-	if len(sigs) == 0 {
-		return nil
-	}
-	qLabels := dnssec.LabelCount(qname)
-	for _, sig := range sigs {
-		if int(sig.Labels) >= qLabels {
+func detectWildcard(z *dnssec.Zone, zoneName, qname string, qtype uint16) *WildcardInfo {
+	labels := -1
+	for _, sig := range z.FindRRSIGs(qname, qtype, zoneName) {
+		if int(sig.Labels) <= labels {
 			continue
 		}
-		closest := dnssec.LastNLabels(qname, int(sig.Labels))
-		nextCloser := dnssec.LastNLabels(qname, int(sig.Labels)+1)
-		return &WildcardInfo{
-			Source:          "*." + closest,
-			ClosestEncloser: closest,
-			NextCloser:      nextCloser,
+		if ok, err := z.VerifyRRSIG(qname, qtype, sig, dnssec.KeyModeNone); err == nil && ok {
+			labels = int(sig.Labels)
 		}
 	}
-	return nil
+	if labels < 0 || labels >= dnssec.LabelCount(qname) {
+		return nil
+	}
+	closest := dnssec.LastNLabels(qname, labels)
+	return &WildcardInfo{
+		Source:          "*." + closest,
+		ClosestEncloser: closest,
+		NextCloser:      dnssec.LastNLabels(qname, labels+1),
+	}
 }
 
 // proveQnameNonExistence proves that nextCloser does not exist as a
@@ -67,14 +72,18 @@ func detectWildcard(z *dnssec.Zone, qname string, qtype uint16) *WildcardInfo {
 // Two proof shapes are accepted, each signed under the keys of z, the
 // zone named zoneName, by an RRSIG whose signer is zoneName:
 //
-//   - An NSEC whose range covers nextCloser.
-//   - An NSEC3 whose range covers H(nextCloser).
+//   - An NSEC whose range covers nextCloser and whose next name is not
+//     below it: one that is shows nextCloser to be an empty non-terminal,
+//     a name that exists (RFC 4592 §2.2.2).
+//   - An NSEC3 whose range covers H(nextCloser); an empty non-terminal
+//     has an NSEC3 of its own (RFC 5155 §7.1).
 //
 // Returns (true, reason) on success, (false, "") otherwise.
 func (v *Verifier) proveQnameNonExistence(z *dnssec.Zone, zoneName, nextCloser string) (bool, string) {
 	// NSEC first.
 	for _, c := range nsecHandlers(z, nextCloser) {
-		if c.nsec.CoversName(c.owner, nextCloser) && verifiesIn(z, zoneName, c.owner, types.TypeNSEC) {
+		if c.nsec.CoversName(c.owner, nextCloser) && !isStrictSubdomain(c.nsec.NextDomain, nextCloser) &&
+			verifiesIn(z, zoneName, c.owner, types.TypeNSEC) {
 			return true, fmt.Sprintf("NSEC at %s covers next-closer %s", c.owner, nextCloser)
 		}
 	}
