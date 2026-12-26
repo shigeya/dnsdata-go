@@ -39,7 +39,8 @@ a minor release.
   DoH, DoT and authoritative resolvers read records off the wire and are not
   affected. Affects v0.1.0 through v0.20.0.
 - The TTL reported with a Secure answer could be longer than the signed one,
-  with every resolver (UF-023, RFC 4035 §5.3.3).
+  with every resolver (UF-023, RFC 4035 §5.3.3). Affects v0.7.0, the first
+  with `Result.Answer`, through v0.20.0.
 - `dnssec.Zone.CheckRRSIG`, `VerifyRRSIG`, `CheckRRSet` and `VerifyRRSet`
   reject (`SigInvalid`, no error) an RRSIG when the RRset's name is not at
   or below its signer, when its Labels field is above the name's label count
@@ -67,7 +68,8 @@ a minor release.
   resolver answers such a name with NODATA; it answered NXDOMAIN.
 - A query of type CNAME, NSEC or RRSIG is decided at the name asked for; when
   the answer lacked the record, the verifier followed a CNAME there (RFC 1034
-  §3.6.2).
+  §3.6.2). Without the record or a proof that it does not exist, the verdict
+  is Indeterminate.
 - A negative answer whose only NSEC or NSEC3 records are of the kinds no
   longer used (see Security) is Indeterminate. An NSEC3 with an unknown flag
   is ignored (RFC 5155 §8.2).
@@ -84,19 +86,20 @@ a minor release.
   spelling it was added with. `dnssec.EqualCanonicalNames` reads escapes and
   folds ASCII letters only (RFC 4343).
 - An RRset with records of more than one class does not verify, and
-  `dnssec.ParseRRSig` rejects a date before 1970 or after 2106.
-- Only the RRSIGs by the zone the verifier walked to are checked; for a DS
-  that is the parent zone. An RRSIG by another signer is no longer listed in
-  `Result.Chain`, and an RRset with no RRSIG by its zone has the reason code
-  `no-rrsig` (it was `no-matching-key`); the sentinel, `ErrSigInvalid`, is
-  the same.
+  `signer.SignZone` returns an error for one. `dnssec.ParseRRSig` rejects a
+  date before 1970 or after 2106.
+- Only the RRSIGs by the zone the verifier walked to are checked; for the DS
+  of a delegation on the way that is the parent zone. An RRSIG by another
+  signer is no longer listed in `Result.Chain`, and an RRset with no RRSIG by
+  its zone has the reason code `no-rrsig` (it was `no-matching-key`); the
+  sentinel, `ErrSigInvalid`, is the same.
 - For a wildcard just below the root, `WildcardInfo.Source` is `*.`; it was
   `*..`.
 
 ### Fixed
 
-- An answer whose owner names have upper-case letters, in a zone or in one
-  RRset spelled in different ways, validates; it could be Bogus.
+- An answer that writes owner names with upper-case letters validates; it
+  could be Bogus. The records of one RRset may even differ in it.
 - A query for a wildcard's own name, such as `*.example.test.`, validates; it
   was Bogus with `wildcard-proof-missing` (RFC 4034 §3.1.3).
 - `dnssec.Zone.FindRRSIGs` compares its signer filter as a DNS name, not as a
