@@ -129,6 +129,17 @@ func TestNSEC_ProvesNoData_WithCNAMEInBitmap(t *testing.T) {
 	if n.ProvesNoData(0x1c) {
 		t.Errorf("CNAME present in bitmap must invalidate NODATA proof for AAAA")
 	}
+	// NSEC and RRSIG are next to a CNAME (RFC 4035 §2.5), so only their own
+	// bit counts. An NSEC3 bitmap does not list NSEC.
+	n3 := &dnssec.NSEC3{CoveredTypes: []uint16{0x05, 0x2e}}
+	for _, c := range []struct {
+		qtype uint16
+		want  bool
+	}{{0x2f /* NSEC */, true}, {0x2e /* RRSIG */, false}, {0x1c /* AAAA */, false}, {0x05 /* CNAME */, false}} {
+		if got := n3.ProvesNoData(c.qtype); got != c.want {
+			t.Errorf("NSEC3 with CNAME and RRSIG: ProvesNoData(%d) = %v, want %v", c.qtype, got, c.want)
+		}
+	}
 	// But asking for the absence of CNAME itself is fine to check —
 	// the answer is false because CNAME IS in the bitmap.
 	if n.ProvesNoData(0x05) {

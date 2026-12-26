@@ -148,15 +148,13 @@ func (n *NSEC3) CoversHash(ownerHash, target []byte) bool {
 }
 
 // ProvesNoData mirrors [NSEC.ProvesNoData] for NSEC3: the bitmap must
-// NOT cover qtype, and must NOT cover CNAME.
+// NOT cover qtype, and must NOT cover CNAME unless qtype is NSEC or RRSIG.
+// An NSEC3 bitmap never lists NSEC, as an NSEC3 zone has none.
 func (n *NSEC3) ProvesNoData(qtype uint16) bool {
 	if n == nil {
 		return false
 	}
-	if qtype == types.TypeCNAME {
-		return !n.CoversType(types.TypeCNAME)
-	}
-	return !n.CoversType(qtype) && !n.CoversType(types.TypeCNAME)
+	return bitmapProvesNoData(n, qtype)
 }
 
 // ProvesNoDS reports whether n's type bitmap has the shape of a signed

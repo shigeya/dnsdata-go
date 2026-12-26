@@ -252,11 +252,20 @@ func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, cu
 		}
 	}
 	if added > 0 {
+		if qtype == types.TypeNSEC && holdsParentNSEC(currentZone, qname) {
+			return &hopOutcome{Verdict: VerdictIndeterminate}, nil
+		}
 		check, err := v.checkRRSet(currentZone, currentName, qname, qtype, dnssec.KeyModeNone, result)
 		if err != nil {
 			return nil, err
 		}
 		if !check.ok {
+			if qtype == types.TypeCNAME {
+				// The CNAME synthesised from a DNAME has no RRSIG.
+				if hop, err := v.throughDNAME(currentZone, currentName, qname, qtype, result); err != nil || hop != nil {
+					return hop, err
+				}
+			}
 			v.addZoneSigs(result, currentName, check.sigs)
 			return bogusOutcome(currentName,
 				fmt.Sprintf("RRSIG over %s/%s did not verify", qname, qtypeMnemonic(qtype)), check.code), nil
@@ -283,10 +292,8 @@ func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, cu
 	// trying CNAME first would report the signed DNAME as Bogus. The
 	// target is derived from the DNAME; the synthesised CNAME is not
 	// used.
-	if _, hop, err := v.tryDNAME(currentZone, currentName, qname, result); err != nil {
-		return nil, err
-	} else if hop != nil {
-		return hop, nil
+	if hop, err := v.throughDNAME(currentZone, currentName, qname, qtype, result); err != nil || hop != nil {
+		return hop, err
 	}
 	if followsCNAME(qtype) {
 		if _, hop, err := v.tryCNAME(currentZone, currentName, qname, result); err != nil {
@@ -320,14 +327,43 @@ func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, cu
 }
 
 // followsCNAME reports whether a query for qtype goes on at the target of
-// a CNAME (RFC 1034 §3.6.2): not one for the CNAME, nor for the types that
-// are at the same name as it (RFC 4035 §2.5).
+// a CNAME (RFC 1034 §3.6.2): not one for the CNAME or for *, which the
+// CNAME matches, nor for the types that are at the same name as it
+// (RFC 4035 §2.5).
 func followsCNAME(qtype uint16) bool {
 	switch qtype {
 	case types.TypeCNAME, types.TypeNSEC, types.TypeRRSIG:
 		return false
 	}
-	return true
+	return !isQTypeOrMeta(qtype)
+}
+
+// throughDNAME returns the hop of a DNAME above qname, or nil when there is
+// none. A query for the CNAME does not go on at the DNAME's target: qname
+// has a CNAME, the one synthesised from the DNAME (RFC 6672 §3.1). It has
+// no RRSIG to make it a Secure answer, so the hop is Indeterminate once the
+// DNAME has verified.
+func (v *Verifier) throughDNAME(currentZone *dnssec.Zone, currentName, qname string, qtype uint16, result *Result) (*hopOutcome, error) {
+	_, hop, err := v.tryDNAME(currentZone, currentName, qname, result)
+	if err != nil || hop == nil {
+		return nil, err
+	}
+	if qtype == types.TypeCNAME && hop.Alias != nil {
+		return &hopOutcome{Verdict: VerdictIndeterminate}, nil
+	}
+	return hop, nil
+}
+
+// holdsParentNSEC reports whether z holds, at name, the NSEC of the parent
+// side of a zone cut: NS without SOA. A server of both zones may answer a
+// query for the NSEC with it, alone or next to the child's (RFC 4035 §3),
+// but it does not list the types at name, so it is neither the Secure
+// answer nor, not being signed by the child, a Bogus one.
+func holdsParentNSEC(z *dnssec.Zone, name string) bool {
+	return slices.ContainsFunc(z.FindRRSet(name, types.TypeNSEC), func(rr *zone.ResourceRecord) bool {
+		n, ok := z.Handler(rr).(*dnssec.NSEC)
+		return ok && n.CoversType(types.TypeNS) && !n.CoversType(types.TypeSOA)
+	})
 }
 
 // combineVerdicts merges a per-hop verdict into the running total

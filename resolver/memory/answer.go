@@ -68,7 +68,7 @@ func (idx *zoneIndex) existing(name string, qtype uint16) resolver.Response {
 	if rs := idx.withSigs(name, qtype); len(rs) > 0 {
 		return response(rcodeNoError, rs)
 	}
-	if qtype != types.TypeCNAME {
+	if !isAtCNAME(qtype) {
 		if cname := idx.withSigs(name, types.TypeCNAME); len(cname) > 0 {
 			return response(rcodeNoError, cname)
 		}
@@ -76,10 +76,18 @@ func (idx *zoneIndex) existing(name string, qtype uint16) resolver.Response {
 	return idx.negative(rcodeNoError, idx.noDataProof(name))
 }
 
+// isAtCNAME reports whether qtype is CNAME or one of the types that are
+// next to a CNAME (RFC 4035 §2.5): the CNAME does not answer for one that
+// is not there, such as NSEC in an NSEC3 zone.
+func isAtCNAME(qtype uint16) bool {
+	return qtype == types.TypeCNAME || qtype == types.TypeNSEC || qtype == types.TypeRRSIG
+}
+
 // missing answers a name that does not exist: wildcard synthesis when
 // `*.<closest encloser>` exists (RFC 4035 §3.1.3.3), NODATA when that is
 // an empty non-terminal (RFC 4592 §2.2.2), NXDOMAIN otherwise. A wildcard
-// CNAME is synthesised for a query of any type (RFC 4592 §3.3.3).
+// CNAME is synthesised for a query of any type (RFC 4592 §3.3.3) that is
+// not at the CNAME itself.
 func (idx *zoneIndex) missing(name string, qtype uint16) resolver.Response {
 	ce := idx.closestEncloser(name)
 	wildcard := wildcardOf(ce)
@@ -88,7 +96,7 @@ func (idx *zoneIndex) missing(name string, qtype uint16) resolver.Response {
 	}
 	proof := idx.nextCloserProof(name, ce)
 	rs := idx.withSigs(wildcard, qtype)
-	if len(rs) == 0 && qtype != types.TypeCNAME {
+	if len(rs) == 0 && !isAtCNAME(qtype) {
 		rs = idx.withSigs(wildcard, types.TypeCNAME)
 	}
 	if len(rs) == 0 {
