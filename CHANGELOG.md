@@ -4,7 +4,7 @@ All notable changes to dnsdata-go are recorded here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/).
 
-## [Unreleased]
+## [0.21.0] — 2026-12-26
 
 A security release, together with dnsdata-js and dnsdata-rs: the verifier
 could accept forged DNS responses. **Every earlier version is affected;
