@@ -169,7 +169,7 @@ func TestDenialProof_HonestAnswers(t *testing.T) {
 		{"child.test.", types.TypeMX, isNoData, isNoData, isNoData, ""},
 		// Known limit: the label walk has gone on into the child when it asks
 		// for the DS as the answer, and finds it signed by the parent.
-		{"child.test.", types.TypeDS, "bogusno-rrsig child.test.", "bogus no-rrsig child.test.", "bogus no-rrsig child.test.", isSecure},
+		{"child.test.", types.TypeDS, "bogus no-rrsig child.test.", "bogus no-rrsig child.test.", "bogus no-rrsig child.test.", isSecure},
 		{"www.child.test.", types.TypeA, isSecure, isSecure, isSecure, ""},
 		{"www.child.test.", types.TypeMX, isNoData, isNoData, isNoData, ""},
 		{"nope.child.test.", types.TypeA, isNXDomain, isNXDomain, optOut + "nope.child.test.", ""},
