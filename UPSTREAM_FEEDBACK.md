@@ -76,6 +76,7 @@ work shows as v0.4.0.
 | [UF-023](#uf-023) | For a record given as text, the verifier uses or returns more than the octets its signature covers: RRSIG dates (in dnsdata-js every number) wider than their field, extra text after an alias target or a value, the TTL received | `dnssec/rrsig.ts`, `verifier/alias.ts`, `verifier/answer.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | v0.21.0 | v0.21.0 | v0.21.0 |
 | [UF-024](#uf-024) | A response with the TC flag set, which may lack records, is used as if it were complete by every path but UDP: an answer cut short is Bogus or Indeterminate, and stays in the cache. Fixed: it is an error, and the next server is tried | `resolver/message.ts`, `resolver/{doh,dot,auth}/client.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
 | [UF-025](#uf-025) | A DNSKEY without the Zone Key flag, or with a protocol other than 3, verifies signatures | `dnssec/dnssec_zone.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
+| [UF-026](#uf-026) | The iterations of an NSEC3 are not limited, so one response can cost seconds or more of hashing. Fixed: an NSEC3 with more than 50 is not used in a proof | `verifier/negative.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
 
 UF status legend:
 
@@ -693,6 +694,22 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 **dnsdata-js:** the same (`dnssec/sigcheck.ts::signs_zone_data`). Tests in `tests/verifier/verifier_ksk_auth.spec.ts`.
 
 **dnsdata-rs:** the same (`Dnskey::signs_zone_data`). Tests in `tests/{dnssec_zone,verifier_keyauth}.rs`.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+
+---
+
+## UF-026
+
+### The iterations of an NSEC3 were not limited
+
+**TS source:** `packages/core/src/verifier/negative.ts::nsec3_candidates`. Go: `verifier/negative.go::nsec3Handlers`; dnsdata-rs: `dnsdata/src/verifier/negative.rs::nsec3_candidates`.
+
+**Problem.** A denial proof hashes each ancestor of the name with the parameters of each NSEC3 in the response, before a signature is checked, and the Iterations field goes up to 65,535. A response with many such records could keep a CPU busy for seconds or more, whether or not it was signed.
+
+**Fix.** An NSEC3 with more than 50 iterations is left out of the candidates of every proof, unhashed. RFC 9276 §3.2 lets a validator ignore a response with iterations above its limit; other validators use limits of 50 to 150. Such a record then proves nothing: a denial or a wildcard answer that needs it is Indeterminate or Bogus, and a delegation it would prove to be unsigned is not Insecure. Treating the zone as Insecure, which RFC 9276 also allows, would let an attacker on the path use such a record to pass off unsigned data. Tests: `resolver/memory/nsec3_iterations_test.go`.
+
+**dnsdata-js, dnsdata-rs:** the same. Tests in `tests/resolver/memory/hierarchy.spec.ts` and `tests/resolver_memory_signed.rs`.
 
 **Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
 

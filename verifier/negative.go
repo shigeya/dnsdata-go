@@ -256,10 +256,17 @@ func (c nsec3Candidate) optOutSpan(nextCloser string) *optOutSpan {
 // maxNSEC3Flags is the largest Flags value defined: Opt-Out alone.
 const maxNSEC3Flags = 1
 
+// maxNSEC3Iterations is the largest Iterations value of an NSEC3 that is
+// used in a proof. Each hash of a name costs that many rounds, and names
+// are hashed before a signature is checked, so a response must not choose
+// it freely (RFC 9276 §3.2; zones should use 0, §3.1).
+const maxNSEC3Iterations = 50
+
 // nsec3Handlers walks z and returns every NSEC3 record with its
 // decoded owner-hash. Records whose owner cannot be base32hex-decoded
 // are silently skipped (they cannot participate in proofs anyway), and
-// so are those with an unknown flag (RFC 5155 §8.2).
+// so are those with an unknown flag (RFC 5155 §8.2) or more iterations
+// than [maxNSEC3Iterations].
 func nsec3Handlers(z *dnssec.Zone) []nsec3Candidate {
 	var out []nsec3Candidate
 	for _, rr := range z.AllRecords() {
@@ -267,7 +274,7 @@ func nsec3Handlers(z *dnssec.Zone) []nsec3Candidate {
 			continue
 		}
 		h, ok := z.Handler(rr).(*dnssec.NSEC3)
-		if !ok || h.Flags > maxNSEC3Flags {
+		if !ok || h.Flags > maxNSEC3Flags || h.Iterations > maxNSEC3Iterations {
 			continue
 		}
 		ownerHash, err := dnssec.OwnerHashFromName(rr.Label)
