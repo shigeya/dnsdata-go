@@ -327,6 +327,7 @@ release; [`CHANGELOG.md`](CHANGELOG.md) has the detail and
 | v0.20.0 | Released with dnsdata-js and dnsdata-rs 0.20.0. `dnsview -transport udp\|dot\|doh` validates against one DoT or DoH server as well as plain DNS; the library is unchanged | UP-023 |
 | v0.21.0 | Security release, with dnsdata-js and dnsdata-rs 0.21.0. The verifier uses only the keys it verified, accepts in denial and wildcard proofs only the records that prove them, and reports what was signed; some answers get a different verdict | UF-020 – UF-023 |
 | v0.22.0 | Security release, with dnsdata-js and dnsdata-rs 0.22.0. The work of one validation is limited: at most 3,000 signature checks (`sig-check-limit`) and 3,000 NSEC3 hashes, no NSEC3 with more than 50 iterations in a proof, and each answer judged by itself. A truncated response is an error, not a verdict, and the clients try the next server (MUST 12a); a DNSKEY that is not a zone key verifies no signature; queries of type DS and RRSIG, and names below a top-level domain that does not exist, get the right verdict | UF-024 – UF-032, UF-034, UF-035 |
+| v0.23.0 | Released with dnsdata-js and dnsdata-rs 0.23.0. Signatures that verified can be remembered across `Validate` calls (`WithVerifiedSignatures`, opt-in), so that validating a number of names one after another computes each of them once; every `Result` is the same (SHOULD 13a) | UP-027 |
 
 The DoH client (UP-007) shipped in v0.1.0 and its dnsdata-js port
 landed with the dnsdata-js refactor.

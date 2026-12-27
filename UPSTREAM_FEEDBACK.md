@@ -124,7 +124,7 @@ UF status legend:
 | [UP-024](#up-024) | `AliasStep.Wildcard`: a CNAME / DNAME hop synthesised from a wildcard carries the same `WildcardInfo` as `Result.Wildcard`, and without the next-closer proof the hop is Bogus (`wildcard-proof-missing`); shared vectors `x.wc` / `x.wcw` in `testdata/signed/` | `verifier/wildcard.go::provenWildcard`, `verifier/alias.go`, `verifier/result.go::AliasStep` | landed in all three | main | main | main |
 | [UP-025](#up-025) | `Result.NegativeSOA` (the signature-verified SOA of a secure negative answer and its RFC 2308 negative-caching TTL) and `AliasStep.TTL`; `resolver/memory` puts the apex SOA in negative answers; shared vectors `negativeSoa` / `aliasTtls` | `verifier/negative_soa.go`, `verifier/alias.go`, `verifier/result.go`, `resolver/memory/answer.go` | landed in all three | main | main | main |
 | [UP-026](#up-026) | Opt-in zone-cut discovery from RRSIG signer names (`WithCutDiscovery(CutBySigner)`; default `CutByLabel`, unchanged): DS asked for at the zone cuts only, not at every label; falls back to the label walk with a `cut-fallback` event; `dnsview -cut-discovery label\|signer` | `verifier/cut.go`, `verifier/chain.go`, `cmd/dnsview/run.go` | landed in all three | main | main | main |
-| [UP-027](#up-027) | Signatures that verified, remembered across `Validate` calls in a `dnssec.VerifiedSignatures` the caller creates (`WithVerifiedSignatures`; off by default): the public-key computation is skipped for those it holds, and every `Result` is the same (DESIGN.md §4 SHOULD #13a) | `dnssec/verified_signatures.go`, `dnssec/sigcheck.go`, `verifier/verifier.go` | landed in all three | main | main | main |
+| [UP-027](#up-027) | Signatures that verified, remembered across `Validate` calls in a `dnssec.VerifiedSignatures` the caller creates (`WithVerifiedSignatures`; off by default): the public-key computation is skipped for those it holds, and every `Result` is the same (DESIGN.md §4 SHOULD #13a) | `dnssec/verified_signatures.go`, `dnssec/sigcheck.go`, `verifier/verifier.go` | landed in all three | v0.23.0 | v0.23.0 | v0.23.0 |
 
 UP status legend:
 
@@ -2464,7 +2464,7 @@ v, err := verifier.NewVerifier(verifier.WithResolver(r), verifier.WithCache(cach
 
 **Tests.** In all three: every bit of the key, the data and the signature, and every algorithm, makes another entry; failures are not remembered; both largest numbers at the limit and one above; the window, the signer, the flags, the mode, the DS and the trust anchor are checked with the signature held; every verdict case over NSEC, NSEC3 and Opt-Out, with each record of the answers left out or changed, gives the same `Result` with one set used throughout; the cases of the limit on signature checks, with the signatures remembered; use from several goroutines or threads. No shared vector changes.
 
-**Tracking:** landed in dnsdata-go, dnsdata-js and dnsdata-rs `main` together.
+**Tracking:** landed in dnsdata-go, dnsdata-js and dnsdata-rs v0.23.0.
 
 ---
 
