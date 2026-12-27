@@ -95,6 +95,10 @@ type Result struct {
 	// memo holds the lookups of the Validate call that builds this
 	// Result, with CutBySigner only; nil once Validate returns.
 	memo lookupMemo
+
+	// hashes computes the NSEC3 hashes of the Validate call that builds
+	// this Result; nil once Validate returns.
+	hashes *nsec3Hashes
 }
 
 // remember adds the records of a lookup to the memo, when there is one.

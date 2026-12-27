@@ -23,7 +23,7 @@ func (v *Verifier) provenWildcard(z *dnssec.Zone, zoneName, owner string, rrtype
 	proven, reason := false, ""
 	if wc != nil {
 		var span *optOutSpan
-		if proven, reason, span = v.proveQnameNonExistence(z, zoneName, wc.NextCloser); span != nil {
+		if proven, reason, span = v.proveQnameNonExistence(z, zoneName, wc.NextCloser, result.hashes); span != nil {
 			return nil, span.outcome()
 		}
 	}
@@ -104,7 +104,7 @@ func signedLabels(owner string) int {
 //     does not rule out an unsigned delegation there, and span is set.
 //
 // Returns (true, reason, span) on success, (false, "", nil) otherwise.
-func (v *Verifier) proveQnameNonExistence(z *dnssec.Zone, zoneName, nextCloser string) (proven bool, reason string, span *optOutSpan) {
+func (v *Verifier) proveQnameNonExistence(z *dnssec.Zone, zoneName, nextCloser string, hashes *nsec3Hashes) (proven bool, reason string, span *optOutSpan) {
 	// NSEC first.
 	for _, c := range nsecHandlers(z, nextCloser) {
 		if c.covers(zoneName, nextCloser) && !c.showsEmptyNonTerminal(nextCloser) &&
@@ -113,7 +113,7 @@ func (v *Verifier) proveQnameNonExistence(z *dnssec.Zone, zoneName, nextCloser s
 		}
 	}
 	// NSEC3.
-	if c := v.findCoveringNSEC3(z, zoneName, nsec3Handlers(z), nextCloser); c != nil {
+	if c := v.findCoveringNSEC3(z, zoneName, hashes.nsec3sOf(z), nextCloser); c != nil {
 		return true, fmt.Sprintf("NSEC3 at %s covers hash of next-closer %s", c.owner, nextCloser), c.optOutSpan(nextCloser)
 	}
 	return false, "", nil

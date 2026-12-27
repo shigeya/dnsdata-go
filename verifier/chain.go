@@ -47,6 +47,8 @@ func (v *Verifier) Validate(ctx context.Context, qname string, qtype uint16) (*R
 		Verdict:  VerdictIndeterminate,
 		Evidence: Evidence{DNSKEYs: map[string][]string{}, DSes: map[string][]string{}, RRSIGs: map[string][]string{}},
 	}
+	result.hashes = newNSEC3Hashes()
+	defer func() { result.hashes = nil }()
 	if v.cutDiscovery == CutBySigner {
 		result.memo = lookupMemo{}
 		defer func() { result.memo = nil }()
@@ -305,7 +307,7 @@ func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, cu
 
 	// No alias — fall back to negative-existence proofs. One that rests
 	// on an Opt-Out span is Insecure (RFC 5155 §9.2).
-	if proven, reason, span := v.proveNoData(currentZone, currentName, qname, qtype); span != nil {
+	if proven, reason, span := v.proveNoData(currentZone, currentName, qname, qtype, result.hashes); span != nil {
 		return span.outcome(), nil
 	} else if proven {
 		return &hopOutcome{
@@ -314,7 +316,7 @@ func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, cu
 			NegativeSOA:    v.negativeSOA(currentZone, currentName),
 		}, nil
 	}
-	if proven, reason, span := v.proveNXDomain(currentZone, currentName, qname); span != nil {
+	if proven, reason, span := v.proveNXDomain(currentZone, currentName, qname, result.hashes); span != nil {
 		return span.outcome(), nil
 	} else if proven {
 		return &hopOutcome{
@@ -537,7 +539,7 @@ func (v *Verifier) noDSDescent(parentZone *dnssec.Zone, parentName, childName st
 		// it (RFC 6840 §4.1). Leaf resolution follows the DNAME.
 		return descent{status: descendNoCut}
 	}
-	if code, reason := v.proveNoDS(parentZone, parentName, childName); code != "" {
+	if code, reason := v.proveNoDS(parentZone, parentName, childName, result.hashes); code != "" {
 		result.InsecureReason = reason
 		return descent{status: descendInsecure, code: code}
 	}

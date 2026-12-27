@@ -25,11 +25,11 @@ import (
 //
 // parentName is the name of parent, the signer the proof's RRSIGs must
 // name ([verifiesIn]).
-func (v *Verifier) proveNoDS(parent *dnssec.Zone, parentName, childName string) (code, reason string) {
+func (v *Verifier) proveNoDS(parent *dnssec.Zone, parentName, childName string, hashes *nsec3Hashes) (code, reason string) {
 	if proven, why := v.proveNoDSWithNSEC(parent, parentName, childName); proven {
 		return CodeNoDS, why
 	}
-	if code, why := v.proveNoDSWithNSEC3(parent, parentName, childName); code != "" {
+	if code, why := v.proveNoDSWithNSEC3(parent, parentName, childName, hashes); code != "" {
 		return code, why
 	}
 	return "", "no NSEC/NSEC3 records prove no-DS for " + childName
@@ -86,21 +86,11 @@ func (v *Verifier) proveNoDSWithNSEC(parent *dnssec.Zone, parentName, childName 
 //
 // The code is [CodeNoDS] for a matching denial and [CodeOptOut] for an
 // Opt-Out span, empty when neither is proven.
-func (v *Verifier) proveNoDSWithNSEC3(parent *dnssec.Zone, parentName, childName string) (code, reason string) {
-	candidates := nsec3Handlers(parent)
-	if len(candidates) == 0 {
-		return "", ""
-	}
+func (v *Verifier) proveNoDSWithNSEC3(parent *dnssec.Zone, parentName, childName string, hashes *nsec3Hashes) (code, reason string) {
+	nsec3s := hashes.nsec3sOf(parent)
 
 	// Matching denial: owner-hash == hash(childName).
-	for _, c := range candidates {
-		target, err := dnssec.ComputeNSEC3Hash(childName, c.h.HashAlgorithm, c.h.Iterations, c.h.Salt)
-		if err != nil {
-			continue
-		}
-		if !bytesEqual(target, c.ownerHash) {
-			continue
-		}
+	for _, c := range nsec3s.matching(childName) {
 		if !c.h.ProvesNoDS() || !verifiesIn(parent, parentName, c.owner, types.TypeNSEC3) {
 			continue
 		}
@@ -108,7 +98,7 @@ func (v *Verifier) proveNoDSWithNSEC3(parent *dnssec.Zone, parentName, childName
 	}
 
 	// Next closer name in an opt-out span.
-	if proof, ok := v.closestEncloserProofNSEC3(parent, parentName, candidates, childName); ok && proof.span != nil {
+	if proof, ok := v.closestEncloserProofNSEC3(parent, parentName, nsec3s, childName); ok && proof.span != nil {
 		return CodeOptOut, proof.span.reason()
 	}
 	return "", ""
@@ -259,14 +249,18 @@ const maxNSEC3Flags = 1
 // maxNSEC3Iterations is the largest Iterations value of an NSEC3 that is
 // used in a proof. Each hash of a name costs that many rounds, and names
 // are hashed before a signature is checked, so a response must not choose
-// it freely (RFC 9276 §3.2; zones should use 0, §3.1).
+// it freely (RFC 9276 §3.2; zones should use 0, §3.1). How many hashes are
+// computed is limited by [maxNSEC3Hashes].
 const maxNSEC3Iterations = 50
+
+// nsec3HashSHA1 is the only NSEC3 hash algorithm defined (RFC 5155 §11).
+const nsec3HashSHA1 = 1
 
 // nsec3Handlers walks z and returns every NSEC3 record with its
 // decoded owner-hash. Records whose owner cannot be base32hex-decoded
 // are silently skipped (they cannot participate in proofs anyway), and
-// so are those with an unknown flag (RFC 5155 §8.2) or more iterations
-// than [maxNSEC3Iterations].
+// so are those with an unknown hash algorithm or flag (RFC 5155 §8.1,
+// §8.2) or more iterations than [maxNSEC3Iterations].
 func nsec3Handlers(z *dnssec.Zone) []nsec3Candidate {
 	var out []nsec3Candidate
 	for _, rr := range z.AllRecords() {
@@ -274,7 +268,7 @@ func nsec3Handlers(z *dnssec.Zone) []nsec3Candidate {
 			continue
 		}
 		h, ok := z.Handler(rr).(*dnssec.NSEC3)
-		if !ok || h.Flags > maxNSEC3Flags || h.Iterations > maxNSEC3Iterations {
+		if !ok || h.HashAlgorithm != nsec3HashSHA1 || h.Flags > maxNSEC3Flags || h.Iterations > maxNSEC3Iterations {
 			continue
 		}
 		ownerHash, err := dnssec.OwnerHashFromName(rr.Label)
