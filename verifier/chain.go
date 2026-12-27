@@ -412,10 +412,10 @@ func combineVerdicts(a, b Verdict) Verdict {
 type descendStatus uint8
 
 const (
-	descendDescended descendStatus = iota
-	descendInsecure                // parent provided NSEC proof of no-DS
-	descendNoCut                   // parent returned no DS records (child is not a zone)
-	descendBogus                   // DS or DNSKEY verification failed
+	descendBogus    descendStatus = iota // DS or DNSKEY verification failed
+	descendInsecure                      // parent provided NSEC proof of no-DS
+	descendNoCut                         // parent returned no DS records (child is not a zone)
+	descendDescended
 )
 
 // descent is the outcome of one [Verifier.descendInto] step.

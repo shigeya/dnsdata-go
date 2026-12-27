@@ -238,7 +238,7 @@ func (z *Zone) filterKeys(keys []*DNSKey, accept func(*DNSKey) (bool, error)) ([
 // SigVerified as soon as one verifies, otherwise the status and error
 // of the first key.
 func verifyWithAny(keys []*DNSKey, data, signature []byte) (SigStatus, error) {
-	var status SigStatus
+	status := SigInvalid // not the zero value, which is SigVerified
 	var firstErr error
 	for i, k := range keys {
 		ok, err := k.Verify(data, signature)
