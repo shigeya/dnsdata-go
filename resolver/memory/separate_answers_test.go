@@ -217,6 +217,53 @@ func TestSeparateAnswers_LargeRRsetWithoutChecks(t *testing.T) {
 	}
 }
 
+// Of NSECs with one that does not encode, here with a name of more than 255
+// octets, the ones before it count: they were encoded to find out.
+func TestSeparateAnswers_LargeRRsetThatDoesNotEncode(t *testing.T) {
+	const (
+		qname  = "www.example.test."
+		octets = 18 + 2 + 2 + 4 + 2 + 255 + 3 // name, type, class, TTL, RDLENGTH, next name, types
+		rest   = 8                            // the checks of the rest of the walk
+	)
+	h := buildHierarchy(t)
+	_, key := seededKey(t, "example.test.", "example-ksk")
+	label := strings.Repeat("x", 63)
+	next := strings.Join([]string{label[:59], label, label, label[:61]}, ".") + "."
+	for _, tc := range []struct{ octets, sig, noKey int }{
+		{1 << 16, 1, 1},
+		{2 << 16, 2, 1},
+		{3 << 16, 3, 2},
+	} {
+		rrset := make([]*zone.ResourceRecord, tc.octets/octets)
+		for i := range rrset {
+			rrset[i] = record(t, qname, types.TypeNSEC, fmt.Sprintf("%04d%s A", i, next))
+		}
+		sig := signedBy(t, key, "example.test.", rrset...)
+		rrset = append(rrset, record(t, qname, types.TypeNSEC, strings.Repeat("a.", 128)+" A"))
+		for _, answer := range []struct {
+			sig *zone.ResourceRecord
+			own int
+		}{
+			{sig, rest + tc.sig},
+			{brokenSig(sig, map[int]string{sigFieldKeyTag: "1"}), rest + tc.noKey},
+		} {
+			for _, added := range []int{maxSigChecks - answer.own, maxSigChecks - answer.own + 1} {
+				e := edits{
+					{qname, types.TypeMX}:           replacing(append(joined(rrset), answer.sig)...),
+					{"example.test.", types.TypeDS}: withBadSigs(t, types.TypeDS, added),
+				}
+				res := validate(t, hashLimitVerifier(t, h, e, verifier.CutByLabel), qname, types.TypeMX)
+				if answer.own+added > maxSigChecks {
+					checkBeyondLimit(t, res)
+				} else if res.Verdict != verifier.VerdictIndeterminate {
+					t.Errorf("%d octets, %d signatures added: Verdict = %v (%s), want Indeterminate",
+						tc.octets, added, res.Verdict, res.ReasonCode)
+				}
+			}
+		}
+	}
+}
+
 // txtOfSize returns the value of a TXT record with octets octets of RDATA.
 func txtOfSize(octets int) string {
 	const most = 256 // of one string, with its length
@@ -301,6 +348,30 @@ func TestSeparateAnswers_NSECMadeForTheQuery(t *testing.T) {
 	for _, m := range containModes {
 		if res := validate(t, hashLimitVerifier(t, h, e, m.mode), qname, types.TypeMX); res.Verdict != verifier.VerdictSecureNoData {
 			t.Errorf("%s: Verdict = %v (%s), want SecureNoData", m.name, res.Verdict, res.ReasonCode)
+		}
+	}
+}
+
+// An NSEC may list no types. The signature covers the types that were read, so
+// one that was not is not taken to be absent.
+func TestSeparateAnswers_NSECWithoutTypes(t *testing.T) {
+	h := buildHierarchy(t)
+	const qname, next = "www.example.test.", `\000.www.example.test.`
+	withMX := signedLeaf(t, qname, types.TypeNSEC, next+" MX")[1]
+	for _, tc := range []struct {
+		name   string
+		answer []*zone.ResourceRecord
+		want   verifier.Verdict
+	}{
+		{"none", signedLeaf(t, qname, types.TypeNSEC, next), verifier.VerdictSecureNoData},
+		{"one left out", []*zone.ResourceRecord{record(t, qname, types.TypeNSEC, next), withMX}, verifier.VerdictIndeterminate},
+		{"one not read", []*zone.ResourceRecord{record(t, qname, types.TypeNSEC, next+" NOSUCHTYPE"), withMX}, verifier.VerdictIndeterminate},
+	} {
+		for _, m := range containModes {
+			e := edits{{qname, types.TypeMX}: replacing(tc.answer...)}
+			if res := validate(t, hashLimitVerifier(t, h, e, m.mode), qname, types.TypeMX); res.Verdict != tc.want {
+				t.Errorf("%s, %s: Verdict = %v (%s), want %v", tc.name, m.name, res.Verdict, res.ReasonCode, tc.want)
+			}
 		}
 	}
 }

@@ -103,19 +103,19 @@ func (s *sigChecker) trust(name string, ksks []*dnssec.DNSKey) {
 	for _, k := range ksks {
 		var b wire.Builder
 		if err := k.WireBody(&b); err != nil {
-			rdatas = nil
 			break
 		}
 		rdatas = append(rdatas, b.Clone())
 	}
-	s.keys[dnsname.Canonical(name)] = zoneKeys{id: s.contentID(name, rdatas), trusted: ksks}
+	s.keys[dnsname.Canonical(name)] = zoneKeys{id: s.contentID(name, rdatas, len(rdatas) == len(ksks)), trusted: ksks}
 }
 
 // setKeys sets the keys of the zone named name: the DNSKEY RRset there in
 // z, which has verified.
 func (s *sigChecker) setKeys(z *dnssec.Zone, name string) {
 	rrset := z.FindRRSet(name, types.TypeDNSKEY)
-	keys := zoneKeys{id: s.contentID(name, contentOf(z, rrset)), byTag: map[keyTag][]*zone.ResourceRecord{}}
+	content, all := contentOf(z, rrset)
+	keys := zoneKeys{id: s.contentID(name, content, all), byTag: map[keyTag][]*zone.ResourceRecord{}}
 	for _, rr := range rrset {
 		if k, ok := z.Handler(rr).(*dnssec.DNSKey); ok {
 			tag := keyTag{k.KeyTag, k.Algorithm}
@@ -128,25 +128,25 @@ func (s *sigChecker) setKeys(z *dnssec.Zone, name string) {
 // classOctets is the size of the class in front of what contentOf returns.
 const classOctets = 2
 
-// contentOf returns the class and the RDATA octets of each record of rrset,
-// or nil when one cannot be encoded.
-func contentOf(z *dnssec.Zone, rrset []*zone.ResourceRecord) [][]byte {
+// contentOf returns the class and the RDATA octets of each record of rrset. It
+// stops at one that cannot be encoded, and then reports false.
+func contentOf(z *dnssec.Zone, rrset []*zone.ResourceRecord) ([][]byte, bool) {
 	out := make([][]byte, 0, len(rrset))
 	for _, rr := range rrset {
 		rdata, err := signedRData(z, rr)
 		if err != nil || rdata == nil {
-			return nil
+			return out, false
 		}
 		out = append(out, append(binary.BigEndian.AppendUint16(nil, rr.Class), rdata...))
 	}
-	return out
+	return out, true
 }
 
 // contentID names the set of parts at owner. The order of the parts and
-// repeated ones make no difference. With nil parts the name is one that no
-// other set has.
-func (s *sigChecker) contentID(owner string, parts [][]byte) string {
-	if parts == nil {
+// repeated ones make no difference. When they are not all, the name is one
+// that no other set has.
+func (s *sigChecker) contentID(owner string, parts [][]byte, all bool) string {
+	if !all {
 		s.unnamed++
 		return fmt.Sprintf("unnamed %d", s.unnamed)
 	}
@@ -197,9 +197,9 @@ func (s *sigChecker) namesOf(ref checkRef, zoneName string, sigs []signedRR) ([]
 	if len(sigs) == 0 {
 		return nil, 0
 	}
-	content := contentOf(ref.zone, ref.zone.FindRRSet(ref.owner, ref.rrtype))
+	content, all := contentOf(ref.zone, ref.zone.FindRRSet(ref.owner, ref.rrtype))
 	covered := fmt.Sprintf("%d %d %q %q", ref.mode, ref.rrtype, s.keys[dnsname.Canonical(zoneName)].id,
-		s.contentID(ref.owner, content))
+		s.contentID(ref.owner, content, all))
 	out := make([]checkName, len(sigs))
 	for i, sig := range sigs {
 		out[i] = checkName{covered, sig.sig.ValueString()}
@@ -209,16 +209,20 @@ func (s *sigChecker) namesOf(ref checkRef, zoneName string, sigs []signedRR) ([]
 
 // costOf returns what each check over the RRset ref, with that content,
 // counts, by the size of its records in the form that is signed (RFC 4034
-// §3.1.8.1).
+// §3.1.8.1). One that cannot be encoded gets no check as far as a signature,
+// but what was encoded of it counts as well.
 func costOf(ref checkRef, content [][]byte) int {
-	owner, err := wire.DomainNameToWire(ref.owner)
-	if err != nil {
-		return 1 // no check gets as far as a hash
+	const (
+		fixedOctets   = 10  // type, class, original TTL and RDLENGTH
+		maxNameOctets = 255 // RFC 1035 §2.3.4
+	)
+	ownerOctets := maxNameOctets
+	if owner, err := wire.DomainNameToWire(ref.owner); err == nil {
+		ownerOctets = len(owner)
 	}
-	const fixedOctets = 10 // type, class, original TTL and RDLENGTH
 	octets := 0
 	for _, part := range content {
-		octets += len(owner) + fixedOctets + len(part) - classOctets
+		octets += ownerOctets + fixedOctets + len(part) - classOctets
 	}
 	return max(1, (octets+sigCheckOctets-1)/sigCheckOctets)
 }
