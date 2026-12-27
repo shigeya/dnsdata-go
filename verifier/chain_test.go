@@ -42,6 +42,19 @@ func newSignedZone(t *testing.T, name string, inception, expire int64) *signedZo
 // chosen by the caller (257 = zone key + SEP, 256 = zone key only).
 func newSignedZoneWithFlags(t *testing.T, name string, flags uint16, inception, expire int64) *signedZone {
 	t.Helper()
+	return newSignedZoneWithKey(t, name, keyForm{flags, 3}, inception, expire)
+}
+
+// keyForm is the flags and protocol fields of a DNSKEY.
+type keyForm struct {
+	flags    uint16
+	protocol uint8
+}
+
+// newSignedZoneWithKey is newSignedZone with the CSK's DNSKEY flags and
+// protocol chosen by the caller.
+func newSignedZoneWithKey(t *testing.T, name string, form keyForm, inception, expire int64) *signedZone {
+	t.Helper()
 	dnssec.RegisterHandlers()
 
 	priv, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -49,7 +62,7 @@ func newSignedZoneWithFlags(t *testing.T, name string, flags uint16, inception, 
 		t.Fatalf("GenerateKey for %s: %v", name, err)
 	}
 	keyData := encodeECDSAP256Coords(t, &priv.PublicKey)
-	value := decUint(flags) + " 3 13 " + base64.StdEncoding.EncodeToString(keyData)
+	value := joinSpace(decUint(form.flags), decUint(form.protocol), "13", base64.StdEncoding.EncodeToString(keyData))
 
 	z := dnssec.NewZone()
 	dnskeyRR, err := z.AddRRFromParts(name, 3600, "IN", "DNSKEY", value)

@@ -123,6 +123,13 @@ func (k *DNSKey) Label() string {
 // set per RFC 4034 §2.1.1.
 func (k *DNSKey) IsZoneKey() bool { return k.Flags&0x0100 != 0 }
 
+// protocolDNSSEC is the only valid DNSKEY protocol (RFC 4034 §2.1.2).
+const protocolDNSSEC = 3
+
+// signsZoneData reports whether k may verify RRSIGs: a key without the
+// Zone Key flag (RFC 4034 §2.1.1), or with another protocol, must not.
+func (k *DNSKey) signsZoneData() bool { return k.IsZoneKey() && k.Protocol == protocolDNSSEC }
+
 // IsSecureEntryPoint reports whether the Secure Entry Point flag
 // (bit 15, mask 0x0001) is set per RFC 4034 §2.1.1 / RFC 3757.
 func (k *DNSKey) IsSecureEntryPoint() bool { return k.Flags&0x0001 != 0 }

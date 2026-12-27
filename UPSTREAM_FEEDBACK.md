@@ -75,6 +75,7 @@ work shows as v0.4.0.
 | [UF-022](#uf-022) | NSEC, NSEC3 and RRSIG records are accepted in denial and wildcard proofs where they prove nothing | `verifier/negative.ts`, `verifier/leaf_negative.ts`, `verifier/wildcard.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | v0.21.0 | v0.21.0 | v0.21.0 |
 | [UF-023](#uf-023) | For a record given as text, the verifier uses or returns more than the octets its signature covers: RRSIG dates (in dnsdata-js every number) wider than their field, extra text after an alias target or a value, the TTL received | `dnssec/rrsig.ts`, `verifier/alias.ts`, `verifier/answer.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | v0.21.0 | v0.21.0 | v0.21.0 |
 | [UF-024](#uf-024) | A response with the TC flag set, which may lack records, is used as if it were complete by every path but UDP: an answer cut short is Bogus or Indeterminate, and stays in the cache. Fixed: it is an error, and the next server is tried | `resolver/message.ts`, `resolver/{doh,dot,auth}/client.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
+| [UF-025](#uf-025) | A DNSKEY without the Zone Key flag, or with a protocol other than 3, verifies signatures | `dnssec/dnssec_zone.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
 
 UF status legend:
 
@@ -674,6 +675,24 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 **dnsdata-js:** the same, with `DoHTruncatedError`, `DoTTruncatedError` and `AuthTruncatedError`. Tests in `tests/resolver/{doh/resolve,dot/client,auth/resolver_auth}.spec.ts`.
 
 **dnsdata-rs:** the same, with `is_truncated()` on the errors of `dnsdata-net`; in dnsdata-wasm `dohResolver` tries the next provider (`DoHTruncatedError`), and a JavaScript resolver's truncated message is a `VerifierResolverError`.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+
+---
+
+## UF-025
+
+### A DNSKEY that is not a zone key verified signatures
+
+**TS source:** `packages/core/src/dnssec/dnssec_zone.ts::check_rrsig`. Go: `dnssec/sigcheck.go`; dnsdata-rs: `dnsdata/src/dnssec/sigcheck.rs`.
+
+**Problem.** The keys tried against an RRSIG were chosen by signer, key tag and algorithm. RFC 4035 §5.3.1 also requires the matching DNSKEY to have the Zone Key flag set, RFC 4034 §2.1.1 says that a key without it MUST NOT be used to verify RRSIGs that cover RRsets, and §2.1.2 that a key whose protocol is not 3 MUST be treated as invalid. None of the three looked at either field. The key had to be in a DNSKEY RRset that itself verified, or to match a DS or trust anchor, so this could not be used without the zone's keys.
+
+**Fix.** `Zone.CheckRRSIG` leaves such keys out of the candidates in every key mode, so an RRSIG made by one is `SigNoMatchingKey`, and the RRset is Bogus (`no-matching-key`) when no other RRSIG verifies. That includes a key matched by the DS or a trust anchor. Other keys of the zone are not affected. `FindDNSKeys`, `Result.Chain` and the evidence still list every DNSKEY. Tests: `dnssec/zonekey_test.go`, `verifier/zonekey_test.go`.
+
+**dnsdata-js:** the same (`dnssec/sigcheck.ts::signs_zone_data`). Tests in `tests/verifier/verifier_ksk_auth.spec.ts`.
+
+**dnsdata-rs:** the same (`Dnskey::signs_zone_data`). Tests in `tests/{dnssec_zone,verifier_keyauth}.rs`.
 
 **Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
 
