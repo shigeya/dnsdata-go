@@ -84,6 +84,7 @@ work shows as v0.4.0.
 | [UF-031](#uf-031) | A DS with a SHA-1 digest is used next to one with a SHA-256 digest (RFC 4509 §3) | `verifier/chain.ts::match_ksk_with_ds` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
 | [UF-032](#uf-032) | The label walk joins the answers of one zone, so an RRset that differs between two answers does not verify. Fixed: each answer is judged by itself | `verifier/chain.ts`, `verifier/sig_checks.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
 | [UF-033](#uf-033) | dnsdata-js reads malformed base64 and hexadecimal in RRSIG, DNSKEY, DS, NSEC3 and trust anchors, and does not find an RRSIG over `TYPE1`. Fixed: read as in Go | `dnssec/{rrsig,dnskey,ds,nsec3}.ts`, `verifier/chain.ts` | bug | fixed in dnsdata-js; Go and dnsdata-rs not affected | — | unreleased | — |
+| [UF-034](#uf-034) | White space within the digest of a trust anchor, and line ends within a digest, key or signature given as text, are not read, against RFC 4034. Fixed: read, and an anchor that is not read is named | `dnssec/presentation.ts`, `dnssec/rrsig.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
 
 UF status legend:
 
@@ -825,6 +826,20 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 **Fix.** dnsdata-js reads the records of the chain as Go does (`dnssec/presentation.ts`), and the digest of a trust anchor. `Result.bogusReason` names a trust anchor whose digest is not read. Tests: `tests/dnssec/presentation_text.spec.ts`, `tests/verifier/trust_anchor_text.spec.ts`. The other types with base64 or hexadecimal (CERT, OPENPGPKEY, SSHFP, SVCB, TLSA, and the generic form of RFC 3597) are still read as before.
 
 **Tracking:** fixed in dnsdata-js (unreleased).
+
+---
+
+## UF-034
+
+### White space that RFC 4034 allows was not read
+
+**Source:** Go `verifier/chain.go::matchKSKWithAnchors`, `dnssec/{ds,dnskey,rrsig}.go`; dnsdata-rs the same; dnsdata-js `dnssec/presentation.ts`, `dnssec/rrsig.ts` (records only).
+
+**Problem.** RFC 4034 allows white space within the digest of a DS (§5.3), the key of a DNSKEY (§2.2) and the signature of an RRSIG (§3.2). Go and dnsdata-rs left out a trust anchor with white space in or around its digest, without saying so, and every name was then Bogus (`trust-anchor-mismatch`). dnsdata-js read such an anchor. In records given as text, spaces and tabs were read there, but a line end made the record malformed in all three.
+
+**Fix.** Spaces, tabs, CR and LF are left out of those texts, in records and trust anchors alike, in all three. What is left is read as strictly as before (UF-033), and other characters that Unicode calls white space are refused. The salt and the hash of an NSEC3 may not have white space (RFC 5155 §3.3): there it still ends the field. When no trust anchor matches, `Result.BogusReason` names those whose digest is empty or not hexadecimal. Tests: `dnssec/white_space_test.go`, `verifier/anchor_text_test.go`, with the same cases in every sibling.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
 
 ---
 

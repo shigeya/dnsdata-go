@@ -55,6 +55,13 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 - A DS with a SHA-1 digest is ignored where the delegation has one with a
   SHA-256 digest and a supported algorithm (RFC 4509 §3) (UF-031). A zone
   whose keys match the SHA-1 one only is Bogus (`ds-mismatch`).
+- White space in the digest of a trust anchor, which RFC 4034 §5.3 allows,
+  made the anchor unreadable, and it was left out without a word: the verdict
+  was Bogus (`trust-anchor-mismatch`). It is now read, and so are line ends
+  within the digest of a DS, the key of a DNSKEY and the signature of an RRSIG
+  given as text; spaces and tabs already were (UF-034). When no trust anchor
+  matches, `BogusReason` names those whose digest is empty or not
+  hexadecimal.
 - Documentation: `SigCheck` said that a KSK's RRSIG over the DNSKEY RRset
   counts as verified once the KSK matches its DS. Since v0.9.1 its signature
   has to verify as well. The descriptions of `Result.Verdict` (six values)

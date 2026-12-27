@@ -36,8 +36,9 @@ type DNSKey struct {
 
 // dnskeyValueRE matches the presentation form
 // `<flags> <protocol> <algorithm> <base64 key>`. Whitespace inside the
-// base64 region is permitted and stripped during parsing.
-var dnskeyValueRE = regexp.MustCompile(`^(\d+)\s+(\d+)\s+(\d+)\s+(.+)$`)
+// base64 region, line ends too, is permitted (RFC 4034 §2.2) and stripped
+// during parsing.
+var dnskeyValueRE = regexp.MustCompile(`(?s)^(\d+)\s+(\d+)\s+(\d+)\s+(.+)$`)
 
 // ParseDNSKey constructs a DNSKey from RR presentation form. The parent
 // [zone.ResourceRecord] is retained so the owner name is available for

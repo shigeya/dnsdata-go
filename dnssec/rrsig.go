@@ -35,10 +35,10 @@ type RRSig struct {
 }
 
 // rrsigValueRE captures the nine RRSIG presentation-form fields. The
-// signature region (group 9) may include embedded whitespace; the
-// parser strips it before base64-decoding.
+// signature region (group 9) may include embedded whitespace, line ends too
+// (RFC 4034 §3.2); the parser strips it before base64-decoding.
 var rrsigValueRE = regexp.MustCompile(
-	`^(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\d+)\s+(\S+)\s+(.+)$`,
+	`(?s)^(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\d+)\s+(\S+)\s+(.+)$`,
 )
 
 // ParseRRSig constructs an RRSig from RR presentation form. Returns

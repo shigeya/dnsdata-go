@@ -26,7 +26,7 @@ type AnchorDS struct {
 	KeyTag     uint16 `json:"keyTag"`
 	Algorithm  uint8  `json:"algorithm"`
 	DigestType uint8  `json:"digestType"`
-	Digest     string `json:"digest"` // upper-case hex
+	Digest     string `json:"digest"` // hex, in which white space is allowed
 }
 
 // AnchorDNSKEY is a DNSKEY entry in a trust-anchor document. Currently

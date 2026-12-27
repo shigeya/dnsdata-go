@@ -783,25 +783,36 @@ func (v *Verifier) rrsigCoveredMnemonic(rr *zone.ResourceRecord, qtype uint16) s
 	return qtypeMnemonic(qtype)
 }
 
+// withoutSpace takes away the white space a digest may be split by.
+var withoutSpace = strings.NewReplacer(" ", "", "\t", "", "\r", "", "\n", "")
+
 // matchKSKWithAnchors returns every DNSKEY in the root zone whose DS
 // digest matches one of the configured trust anchors. The SEP flag is
-// not consulted (RFC 4034 §2.1.1: it is a hint only).
+// not consulted (RFC 4034 §2.1.1: it is a hint only). White space may
+// split a digest (RFC 4034 §5.3). An anchor whose digest is empty or not
+// read is left out, and named in the error when no other one matches: they
+// are written by hand.
 func matchKSKWithAnchors(rootZone *dnssec.Zone, anchors *dnssec.RootAnchors, sigs *sigChecker) ([]*dnssec.DNSKey, error) {
 	if anchors == nil || len(anchors.DS) == 0 {
 		return nil, errors.New("no trust anchors configured")
 	}
 	var dsSet []*dnssec.DS
+	var unread strings.Builder
 	for _, anchor := range anchors.DS {
-		digest, err := hex.DecodeString(anchor.Digest)
-		if err != nil {
-			continue
+		digest, err := hex.DecodeString(withoutSpace.Replace(anchor.Digest))
+		switch {
+		case err != nil:
+			fmt.Fprintf(&unread, `; the digest of the anchor with key tag %d is not hexadecimal: "%s"`, anchor.KeyTag, anchor.Digest)
+		case len(digest) == 0:
+			fmt.Fprintf(&unread, "; the digest of the anchor with key tag %d is empty", anchor.KeyTag)
+		default:
+			dsSet = append(dsSet, dnssec.NewDS(nil, anchor.KeyTag, anchor.Algorithm, anchor.DigestType, digest))
 		}
-		dsSet = append(dsSet, dnssec.NewDS(nil, anchor.KeyTag, anchor.Algorithm, anchor.DigestType, digest))
 	}
 	if ksks := keysMatchingDS(rootZone, ".", dsSet, sigs); len(ksks) > 0 {
 		return ksks, nil
 	}
-	return nil, fmt.Errorf("%w", ErrTrustAnchorMismatch)
+	return nil, fmt.Errorf("%w%s", ErrTrustAnchorMismatch, unread.String())
 }
 
 // matchKSKWithDS returns every DNSKEY in childZone whose DS digest

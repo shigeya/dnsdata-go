@@ -31,9 +31,9 @@ type DS struct {
 }
 
 // dsValueRE captures the four DS presentation-form fields. The digest
-// region (group 4) may contain whitespace; the parser strips it before
-// hex-decoding.
-var dsValueRE = regexp.MustCompile(`^(\d+)\s+(\d+)\s+(\d+)\s+(.+)$`)
+// region (group 4) may contain whitespace, line ends too (RFC 4034 §5.3);
+// the parser strips it before hex-decoding.
+var dsValueRE = regexp.MustCompile(`(?s)^(\d+)\s+(\d+)\s+(\d+)\s+(.+)$`)
 
 // ParseDS constructs a DS handler from RR presentation form. Returns
 // [ErrPresentationFormat] for malformed values.
