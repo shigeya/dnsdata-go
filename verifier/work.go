@@ -1,6 +1,9 @@
 package verifier
 
-import "github.com/shigeya/dnsdata-go/types"
+import (
+	"github.com/shigeya/dnsdata-go/dnssec"
+	"github.com/shigeya/dnsdata-go/types"
+)
 
 // work is what one Validate call has computed so far, with the limits on
 // how much it computes.
@@ -10,8 +13,15 @@ type work struct {
 	evidence map[evidenceRef]struct{} // what Result.Evidence holds
 }
 
-func newWork() *work {
-	return &work{hashes: newNSEC3Hashes(), sigs: newSigChecker(), evidence: map[evidenceRef]struct{}{}}
+func newWork(newZone func() *dnssec.Zone) *work {
+	return &work{hashes: newNSEC3Hashes(), sigs: newSigChecker(newZone), evidence: map[evidenceRef]struct{}{}}
+}
+
+// nextAnswer drops what is kept of the answer before. An answer can be as
+// large as a message, and is not looked at again.
+func (w *work) nextAnswer() {
+	w.sigs.forget()
+	w.hashes.forget()
 }
 
 // evidenceRef names a value in the map of [Evidence] for rrtype.

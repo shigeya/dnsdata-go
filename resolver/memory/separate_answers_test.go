@@ -1,0 +1,232 @@
+package memory_test
+
+import (
+	"context"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/shigeya/dnsdata-go/dnssec"
+	"github.com/shigeya/dnsdata-go/dnssec/signer"
+	"github.com/shigeya/dnsdata-go/resolver"
+	"github.com/shigeya/dnsdata-go/types"
+	"github.com/shigeya/dnsdata-go/verifier"
+	"github.com/shigeya/dnsdata-go/wire"
+	"github.com/shigeya/dnsdata-go/zone"
+)
+
+// Each answer is judged by itself, with the verified keys of its zone: the
+// records of the DS answers on the way down are not joined with those of the
+// answer to the query.
+
+// countedA is an A record whose encodings are counted.
+type countedA struct {
+	value   string
+	encoded *int
+}
+
+func (a countedA) Clone() zone.RecordHandler { return a }
+
+func (a countedA) WireBody(b *wire.Builder) error {
+	*a.encoded++
+	var octets [4]uint8
+	if _, err := fmt.Sscanf(a.value, "%d.%d.%d.%d", &octets[0], &octets[1], &octets[2], &octets[3]); err != nil {
+		return err
+	}
+	b.AppendUint16(uint16(len(octets)))
+	b.AppendBytes(octets[:])
+	return nil
+}
+
+// The cost of a signature check does not grow with the answers before it,
+// and an RRset is put in canonical form once for all of its signatures.
+func TestSeparateAnswers_LargeRRset(t *testing.T) {
+	const (
+		labels  = 20
+		records = 100 // in each answer
+		sigs    = 200
+		most    = 5 * records // encodings, a few of each record of the last answer
+	)
+	h := buildHierarchy(t)
+	auth := newAuthority(t, h, h.leaf)
+	qname := strings.Repeat("a.", labels) + "example.test."
+	own := h.leaf.FindRRSet("www.example.test.", types.TypeRRSIG)
+	bad := withBadSigs(t, types.TypeA, sigs)
+	serial := 0
+	r := verifier.ResolverFunc(func(ctx context.Context, name string, qtype uint16) (resolver.Response, error) {
+		if !strings.HasSuffix(name, ".example.test.") {
+			return auth.Query(ctx, name, qtype)
+		}
+		var out []*zone.ResourceRecord
+		for range records {
+			serial++
+			out = append(out, record(t, qname, types.TypeA, fmt.Sprintf("10.0.%d.%d", serial/256, serial%256)))
+		}
+		if qtype == types.TypeA {
+			for _, sig := range own {
+				out = append(out, relabel(sig, qname))
+			}
+			out = bad(out, 0)
+		}
+		return resolver.Response{Records: out}, nil
+	})
+	encoded := 0
+	reg := zone.NewRegistry()
+	dnssec.RegisterHandlersInto(reg)
+	reg.Register(types.TypeA, func(_ *zone.ResourceRecord, value string) zone.RecordHandler {
+		return countedA{value, &encoded}
+	})
+	anchors, err := signer.RootAnchors(h.rootKSK)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v, err := verifier.NewVerifier(verifier.WithResolver(r), verifier.WithTrustAnchors(anchors),
+		verifier.WithClock(func() time.Time { return now }), verifier.WithRegistry(reg))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res := validate(t, v, qname, types.TypeA); res.Verdict != verifier.VerdictBogus {
+		t.Errorf("Verdict = %v (%s), want Bogus", res.Verdict, res.ReasonCode)
+	}
+	if encoded == 0 || encoded > most {
+		t.Errorf("%d encodings of A records, want some and at most %d", encoded, most)
+	}
+}
+
+// The NSEC3s of one answer are not tested again at each step after it: one
+// with a salt of its own in each answer costs a hash of the name asked for
+// and of its ancestors, not of every name below as well.
+func TestSeparateAnswers_StepsDoNotAddUp(t *testing.T) {
+	const labels = 60
+	h := buildHierarchyWith(t, &signer.NSEC3Options{})
+	qname := strings.Repeat("a.", labels) + "nope.example.test."
+	extra := unsignedNSEC3s(t, "example.test.", labels)
+	e := edits{}
+	for i := range labels {
+		name := strings.Repeat("a.", i) + "nope.example.test."
+		e[question{name, types.TypeDS}] = prepending(extra[i : i+1])
+	}
+	res := validate(t, hashLimitVerifier(t, h, e, verifier.CutByLabel), qname, types.TypeA)
+	if res.Verdict != verifier.VerdictSecureNXDomain {
+		t.Errorf("Verdict = %v (%s), want SecureNXDomain", res.Verdict, res.ReasonCode)
+	}
+}
+
+// rotating answers each query from the next of its authorities.
+type rotating struct {
+	authorities []verifier.Resolver
+	asked       *int
+}
+
+func (r rotating) Query(ctx context.Context, name string, qtype uint16) (resolver.Response, error) {
+	a := r.authorities[*r.asked%len(r.authorities)]
+	*r.asked++
+	return a.Query(ctx, name, qtype)
+}
+
+// A server that signs every answer when it is asked gives the same RRsets
+// with other signatures each time. The longest name has the most answers.
+func TestSeparateAnswers_SignedForEachAnswer(t *testing.T) {
+	const authorities = 140 // more than one walk asks
+	for _, kind := range denialKinds[:2] {
+		h := buildHierarchyWith(t, kind.nsec3)
+		r := rotating{asked: new(int)}
+		for i := range authorities {
+			leaf := signWith(t, h.leafUnsigned, "example.test.", h.leafKeys, signer.Options{
+				Inception: inception.Add(time.Duration(i) * time.Second), Expiration: expiration, NSEC3: kind.nsec3})
+			r.authorities = append(r.authorities, newAuthority(t, h, leaf))
+		}
+		for _, m := range containModes {
+			*r.asked = 0
+			v := wildcardProof{rootKSK: h.rootKSK}.verifier(t, r, m.mode)
+			if res := validate(t, v, longestName("nope"), types.TypeA); res.Verdict != verifier.VerdictSecureNXDomain {
+				t.Errorf("%s %s: Verdict = %v (%s), want SecureNXDomain", kind.name, m.name, res.Verdict, res.ReasonCode)
+			}
+		}
+	}
+}
+
+// signedLeaf returns a record of example.test. with an RRSIG over it by the
+// zone.
+func signedLeaf(t *testing.T, owner string, rrtype uint16, value string) []*zone.ResourceRecord {
+	t.Helper()
+	_, key := seededKey(t, "example.test.", "example-ksk")
+	rr := record(t, owner, rrtype, value)
+	return []*zone.ResourceRecord{rr, signedBy(t, key, "example.test.", rr)}
+}
+
+// A server that makes the denial for each query lists other types in the
+// NSEC of one name, depending on the type asked for.
+func TestSeparateAnswers_NSECMadeForTheQuery(t *testing.T) {
+	h := buildHierarchy(t)
+	const qname, next = "www.example.test.", `\000.www.example.test.`
+	e := edits{
+		{qname, types.TypeDS}: replacing(signedLeaf(t, qname, types.TypeNSEC, next+" A MX TXT RRSIG NSEC")...),
+		{qname, types.TypeMX}: replacing(signedLeaf(t, qname, types.TypeNSEC, next+" A TXT RRSIG NSEC CAA")...),
+	}
+	for _, m := range containModes {
+		if res := validate(t, hashLimitVerifier(t, h, e, m.mode), qname, types.TypeMX); res.Verdict != verifier.VerdictSecureNoData {
+			t.Errorf("%s: Verdict = %v (%s), want SecureNoData", m.name, res.Verdict, res.ReasonCode)
+		}
+	}
+}
+
+// A CNAME whose target is chosen for each answer. The one followed is that
+// of the answer to the query.
+func TestSeparateAnswers_ChangingCNAME(t *testing.T) {
+	h := buildHierarchy(t)
+	const qname = "alias.example.test."
+	e := edits{
+		{qname, types.TypeDS}: replacing(signedLeaf(t, qname, types.TypeCNAME, "www.example.test.")...),
+		{qname, types.TypeA}:  replacing(signedLeaf(t, qname, types.TypeCNAME, "ns1.example.test.")...),
+	}
+	for _, m := range containModes {
+		res := validate(t, hashLimitVerifier(t, h, e, m.mode), qname, types.TypeA)
+		if got, want := withValues(res), "secure 192.0.2.1"; got != want {
+			t.Errorf("%s: %s, want %s", m.name, got, want)
+		}
+	}
+}
+
+// The SOA of a zone that was updated between two answers.
+func TestSeparateAnswers_ChangingSOA(t *testing.T) {
+	h := buildHierarchy(t)
+	const qname = "www.example.test."
+	soa := signedLeaf(t, "example.test.", types.TypeSOA, "ns1.example.test. hostmaster.example.test. 2 7200 3600 1209600 300")
+	e := edits{{qname, types.TypeMX}: func(records []*zone.ResourceRecord, _ int) []*zone.ResourceRecord {
+		out := joined(soa)
+		for _, rr := range records {
+			if rr.Label != "example.test." {
+				out = append(out, rr)
+			}
+		}
+		return out
+	}}
+	for _, m := range containModes {
+		res := validate(t, hashLimitVerifier(t, h, e, m.mode), qname, types.TypeMX)
+		if res.Verdict != verifier.VerdictSecureNoData || res.NegativeSOA == nil {
+			t.Errorf("%s: Verdict = %v (%s), SOA %v, want SecureNoData with one", m.name, res.Verdict, res.ReasonCode, res.NegativeSOA)
+		}
+	}
+}
+
+// The DNSKEYs at an apex are those the walk verified, with the signatures
+// that came with them, also when the answer to the query has others.
+func TestSeparateAnswers_ChangingDNSKEYs(t *testing.T) {
+	h := buildHierarchy(t)
+	added, _ := seededKey(t, "example.test.", "added-key")
+	_, ksk := seededKey(t, "example.test.", "example-ksk")
+	later := func(records []*zone.ResourceRecord, asked int) []*zone.ResourceRecord {
+		if asked == 0 {
+			return records
+		}
+		rrset := append(ofType(records, types.TypeDNSKEY), added)
+		return append(rrset, signedBy(t, ksk, "example.test.", rrset...))
+	}
+	e := edits{{"example.test.", types.TypeDNSKEY}: later}
+	res := validate(t, hashLimitVerifier(t, h, e, verifier.CutByLabel), "example.test.", types.TypeDNSKEY)
+	if res.Verdict != verifier.VerdictSecure || len(res.Answer.Records) != len(h.leafKeys) {
+		t.Errorf("Verdict = %v (%s), %+v, want Secure with %d keys", res.Verdict, res.ReasonCode, res.Answer, len(h.leafKeys))
+	}
+}

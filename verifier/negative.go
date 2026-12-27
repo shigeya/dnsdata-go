@@ -39,15 +39,12 @@ func (v *Verifier) proveNoDS(parent *dnssec.Zone, parentName, childName string, 
 // matches childName AND whose bitmap has the no-DS shape (NS without
 // DS or SOA). That NSEC must verify against the parent's keys.
 func (v *Verifier) proveNoDSWithNSEC(parent *dnssec.Zone, parentName, childName string, w *work) (bool, string) {
-	candidates := nsecHandlers(parent, childName)
-	for _, c := range candidates {
-		if !c.nsec.MatchesName(c.owner, childName) {
+	for _, rr := range parent.FindRRSet(childName, types.TypeNSEC) {
+		nsec, ok := parent.Handler(rr).(*dnssec.NSEC)
+		if !ok || !nsec.ProvesNoDS() || !w.sigs.verifiesIn(parent, parentName, rr.Label, types.TypeNSEC) {
 			continue
 		}
-		if !c.nsec.ProvesNoDS() || !w.sigs.verifiesIn(parent, parentName, c.owner, types.TypeNSEC) {
-			continue
-		}
-		return true, fmt.Sprintf("NSEC at %s asserts NS without DS", c.owner)
+		return true, fmt.Sprintf("NSEC at %s asserts NS without DS", rr.Label)
 	}
 	return false, ""
 }

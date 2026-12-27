@@ -1,11 +1,16 @@
 package verifier
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/binary"
 	"fmt"
+	"slices"
 
 	"github.com/shigeya/dnsdata-go/dnssec"
 	"github.com/shigeya/dnsdata-go/internal/dnsname"
 	"github.com/shigeya/dnsdata-go/types"
+	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
 )
 
@@ -23,103 +28,251 @@ import (
 // its own.
 const maxSigChecks = 2000
 
-// rrsetRef names an RRset of one of the zones of a Validate call.
-type rrsetRef struct {
-	zone   *dnssec.Zone
-	owner  string // canonical
-	rrtype uint16
-}
-
-func refOf(z *dnssec.Zone, owner string, rrtype uint16) rrsetRef {
-	return rrsetRef{zone: z, owner: dnsname.Canonical(owner), rrtype: rrtype}
-}
-
-// recordRef names a record by its content: two that differ in the TTL are
-// the same one (RFC 2181 §5).
-type recordRef struct {
-	rrset rrsetRef
-	class uint16
-	value string
-}
-
 // sigChecker makes the signature checks of one Validate call, up to
-// [maxSigChecks]. The checks of an RRset are counted before any is made,
-// and an RRset that did not change is not checked again. Past the limit it
-// is exhausted: nothing verifies, and the verdict is Bogus whatever has
-// verified before ([sigChecker.outcome]).
+// [maxSigChecks]. The checks of an RRset are counted before any is made, and
+// a signature over the same RRset under the same keys is checked once,
+// however many answers carry it. Past the limit it is exhausted: nothing
+// verifies, and the verdict is Bogus whatever has verified before
+// ([sigChecker.outcome]).
 type sigChecker struct {
 	used      int
 	exhausted bool
-	placed    map[recordRef]struct{} // the records added to a zone
-	version   map[rrsetRef]int       // how many of them are of an RRset, its RRSIGs included
-	checked   map[checkRef]checkedRRSet
+	newZone   func() *dnssec.Zone
+	keys      map[string]zoneKeys       // by canonical zone name
+	checked   map[checkRef]checkedRRSet // the RRsets of the answer at hand
+	made      map[checkName]checkOutcome
+	unnamed   int // how many contents have no name, see contentID
 }
 
+// zoneKeys are the keys that may sign the data of a zone.
+type zoneKeys struct {
+	id      string                            // names their content
+	trusted []*dnssec.DNSKey                  // those that may sign the DNSKEY RRset
+	byTag   map[keyTag][]*zone.ResourceRecord // the DNSKEY RRset, once it has verified
+}
+
+type keyTag struct {
+	tag       uint16
+	algorithm uint8
+}
+
+// checkRef refers to an RRset of a zone, to be checked in mode.
 type checkRef struct {
-	rrset rrsetRef
-	mode  dnssec.KeyVerifyMode
+	zone   *dnssec.Zone
+	owner  string // canonical
+	rrtype uint16
+	mode   dnssec.KeyVerifyMode
 }
 
-// checkedRRSet is the outcome of the checks of an RRset at that version.
+// checkedRRSet is the outcome of the checks of an RRset.
 type checkedRRSet struct {
-	version  int
 	results  []dnssec.SigResult
 	verified []*dnssec.RRSig
 }
 
-func newSigChecker() *sigChecker {
+// checkName names the check of one RRSIG by content: covered is the RRset
+// and the keys.
+type checkName struct{ covered, sig string }
+
+type checkOutcome struct {
+	status dnssec.SigStatus
+	err    error
+}
+
+func newSigChecker(newZone func() *dnssec.Zone) *sigChecker {
 	return &sigChecker{
-		placed:  map[recordRef]struct{}{},
-		version: map[rrsetRef]int{},
+		newZone: newZone,
+		keys:    map[string]zoneKeys{},
 		checked: map[checkRef]checkedRRSet{},
+		made:    map[checkName]checkOutcome{},
 	}
 }
 
-// addRR adds rr to z. An RRSIG changes the RRset it covers, and is added
-// once: the walk sees the same one in many answers, and each in z is
-// checked.
-func (s *sigChecker) addRR(z *dnssec.Zone, rr *zone.ResourceRecord) {
-	ref := recordRef{rrset: refOf(z, rr.Label, rr.Type), class: rr.Class, value: rr.Value}
-	_, seen := s.placed[ref]
-	if !seen || rr.Type != types.TypeRRSIG {
-		z.AddRR(rr)
+// trust sets the keys that may sign the DNSKEY RRset of the zone named name,
+// for a check in [dnssec.KeyModeKSK].
+func (s *sigChecker) trust(name string, ksks []*dnssec.DNSKey) {
+	rdatas := make([][]byte, 0, len(ksks))
+	for _, k := range ksks {
+		var b wire.Builder
+		if err := k.WireBody(&b); err != nil {
+			rdatas = nil
+			break
+		}
+		rdatas = append(rdatas, b.Clone())
 	}
-	if seen {
-		return
+	s.keys[dnsname.Canonical(name)] = zoneKeys{id: s.contentID(name, rdatas), trusted: ksks}
+}
+
+// setKeys sets the keys of the zone named name: the DNSKEY RRset there in
+// z, which has verified.
+func (s *sigChecker) setKeys(z *dnssec.Zone, name string) {
+	rrset := z.FindRRSet(name, types.TypeDNSKEY)
+	keys := zoneKeys{id: s.contentID(name, contentOf(z, rrset)), byTag: map[keyTag][]*zone.ResourceRecord{}}
+	for _, rr := range rrset {
+		if k, ok := z.Handler(rr).(*dnssec.DNSKey); ok {
+			tag := keyTag{k.KeyTag, k.Algorithm}
+			keys.byTag[tag] = append(keys.byTag[tag], rr)
+		}
 	}
-	s.placed[ref] = struct{}{}
-	changed := ref.rrset
-	if sig, ok := z.Handler(rr).(*dnssec.RRSig); ok {
-		changed.rrtype = sig.TypeCovered
+	s.keys[dnsname.Canonical(name)] = keys
+}
+
+// contentOf returns the class and the RDATA octets of each record of rrset,
+// or nil when one cannot be encoded.
+func contentOf(z *dnssec.Zone, rrset []*zone.ResourceRecord) [][]byte {
+	out := make([][]byte, 0, len(rrset))
+	for _, rr := range rrset {
+		rdata, err := signedRData(z, rr)
+		if err != nil || rdata == nil {
+			return nil
+		}
+		out = append(out, append(binary.BigEndian.AppendUint16(nil, rr.Class), rdata...))
 	}
-	s.version[changed]++
+	return out
+}
+
+// contentID names the set of parts at owner. The order of the parts and
+// repeated ones make no difference. With nil parts the name is one that no
+// other set has.
+func (s *sigChecker) contentID(owner string, parts [][]byte) string {
+	if parts == nil {
+		s.unnamed++
+		return fmt.Sprintf("unnamed %d", s.unnamed)
+	}
+	parts = slices.Clone(parts)
+	slices.SortFunc(parts, bytes.Compare)
+	parts = slices.CompactFunc(parts, bytes.Equal)
+	h := sha256.New()
+	for _, part := range slices.Insert(parts, 0, []byte(dnsname.Canonical(owner))) {
+		h.Write(binary.BigEndian.AppendUint32(nil, uint32(len(part))))
+		h.Write(part)
+	}
+	return string(h.Sum(nil))
 }
 
 // check checks every RRSIG by zoneName over the (owner, rrtype) RRset of z,
-// the zone of that name.
+// an answer of the zone of that name, whose keys have been set.
 func (s *sigChecker) check(z *dnssec.Zone, zoneName, owner string, rrtype uint16, mode dnssec.KeyVerifyMode) checkedRRSet {
 	if s.exhausted {
 		return checkedRRSet{}
 	}
-	ref := checkRef{refOf(z, owner, rrtype), mode}
-	version := s.version[ref.rrset]
-	if c, seen := s.checked[ref]; seen && c.version == version {
+	ref := checkRef{z, dnsname.Canonical(owner), rrtype, mode}
+	if c, seen := s.checked[ref]; seen {
 		return c
 	}
-	for _, sig := range z.FindRRSIGs(owner, rrtype, zoneName) {
-		if !s.take(max(1, len(z.FindDNSKeys(sig.Signer, sig.KeyTag, sig.Algorithm)))) {
-			return checkedRRSet{}
-		}
+	sigs := rrsigsOver(z, owner, rrtype, zoneName)
+	names := s.namesOf(ref, zoneName, sigs)
+	if !s.makeChecks(ref, zoneName, sigs, names) {
+		return checkedRRSet{}
 	}
-	c := checkedRRSet{version: version, results: z.CheckRRSet(owner, rrtype, mode, zoneName)}
-	for _, r := range c.results {
-		if r.Status == dnssec.SigVerified && r.Err == nil {
-			c.verified = append(c.verified, r.RRSig)
+	var c checkedRRSet
+	for i, sig := range sigs {
+		o := s.made[names[i]]
+		c.results = append(c.results, dnssec.SigResult{RRSig: sig.sig, Status: o.status, Err: o.err})
+		if o.status == dnssec.SigVerified && o.err == nil {
+			c.verified = append(c.verified, sig.sig)
 		}
 	}
 	s.checked[ref] = c
 	return c
 }
+
+// namesOf returns the name of the check of each of sigs over the RRset ref.
+func (s *sigChecker) namesOf(ref checkRef, zoneName string, sigs []signedRR) []checkName {
+	if len(sigs) == 0 {
+		return nil
+	}
+	covered := fmt.Sprintf("%d %d %q %q", ref.mode, ref.rrtype, s.keys[dnsname.Canonical(zoneName)].id,
+		s.contentID(ref.owner, contentOf(ref.zone, ref.zone.FindRRSet(ref.owner, ref.rrtype))))
+	out := make([]checkName, len(sigs))
+	for i, sig := range sigs {
+		out[i] = checkName{covered, sig.sig.ValueString()}
+	}
+	return out
+}
+
+// makeChecks makes the checks names, of sigs over the RRset ref, but for
+// those made before. It returns false, having made none, when they are more
+// than are left.
+func (s *sigChecker) makeChecks(ref checkRef, zoneName string, sigs []signedRR, names []checkName) bool {
+	keys := s.keys[dnsname.Canonical(zoneName)]
+	// What the checks are made of, and nothing else of the answer.
+	z := s.newZone()
+	var todo []checkName
+	isTodo := map[checkName]struct{}{}
+	for i, name := range names {
+		if _, made := s.made[name]; made {
+			continue
+		}
+		if _, twice := isTodo[name]; twice {
+			continue
+		}
+		if !s.take(max(1, keys.candidates(ref, zoneName, sigs[i].sig))) {
+			return false
+		}
+		isTodo[name] = struct{}{}
+		todo = append(todo, name)
+		z.AddRR(sigs[i].rr)
+	}
+	if len(todo) == 0 {
+		return true
+	}
+	for _, rr := range ref.zone.FindRRSet(ref.owner, ref.rrtype) {
+		z.AddRR(rr)
+	}
+	keys.addTo(z, ref, zoneName, sigs)
+	for i, r := range z.CheckRRSet(ref.owner, ref.rrtype, ref.mode, zoneName) {
+		s.made[todo[i]] = checkOutcome{r.Status, r.Err}
+	}
+	return true
+}
+
+// candidates returns how many keys sig, over the RRset ref, may have to be
+// tried under.
+func (k zoneKeys) candidates(ref checkRef, zoneName string, sig *dnssec.RRSig) int {
+	if ref.mode == dnssec.KeyModeKSK {
+		return len(ref.zone.FindDNSKeys(zoneName, sig.KeyTag, sig.Algorithm))
+	}
+	return len(k.byTag[keyTag{sig.KeyTag, sig.Algorithm}])
+}
+
+// addTo adds to z the keys that sigs, over the RRset ref, name.
+func (k zoneKeys) addTo(z *dnssec.Zone, ref checkRef, zoneName string, sigs []signedRR) {
+	for _, key := range k.trusted {
+		z.AddTrustedKey(key)
+	}
+	if ref.rrtype == types.TypeDNSKEY && dnssec.EqualCanonicalNames(ref.owner, zoneName) {
+		return // the RRset is that of the keys
+	}
+	added := map[keyTag]struct{}{}
+	for _, sig := range sigs {
+		tag := keyTag{sig.sig.KeyTag, sig.sig.Algorithm}
+		if _, seen := added[tag]; seen {
+			continue
+		}
+		added[tag] = struct{}{}
+		for _, rr := range k.byTag[tag] {
+			z.AddRR(rr)
+		}
+	}
+}
+
+// rrsigsOver returns the RRSIGs by signer over the (owner, rrtype) RRset of
+// z, with their records.
+func rrsigsOver(z *dnssec.Zone, owner string, rrtype uint16, signer string) []signedRR {
+	var out []signedRR
+	for _, rr := range z.FindRRSet(owner, types.TypeRRSIG) {
+		sig, ok := z.Handler(rr).(*dnssec.RRSig)
+		if ok && sig.TypeCovered == rrtype && dnssec.EqualCanonicalNames(sig.Signer, signer) {
+			out = append(out, signedRR{rr: rr, sig: sig})
+		}
+	}
+	return out
+}
+
+// forget drops what is kept of the answer at hand. The checks made of it are
+// not made again.
+func (s *sigChecker) forget() { clear(s.checked) }
 
 // take counts n checks. It returns false, and s is exhausted, when they are
 // more than are left.
@@ -129,15 +282,15 @@ func (s *sigChecker) take(n int) bool {
 	return !s.exhausted
 }
 
-// verified returns the RRSIGs over the (owner, rrtype) RRset of z, the zone
-// named zoneName, that zoneName made and that verify.
+// verified returns the RRSIGs over the (owner, rrtype) RRset of z, an answer
+// of the zone named zoneName, that zoneName made and that verify.
 func (s *sigChecker) verified(z *dnssec.Zone, zoneName, owner string, rrtype uint16) []*dnssec.RRSig {
 	return s.check(z, zoneName, owner, rrtype, dnssec.KeyModeNone).verified
 }
 
-// verifiesIn reports whether the (owner, rrtype) RRset of z, the zone
-// named zoneName, verifies as a record of owner itself: under an RRSIG
-// whose signer is zoneName (RFC 4035 §5.3.1) and whose Labels field is
+// verifiesIn reports whether the (owner, rrtype) RRset of z, an answer of
+// the zone named zoneName, verifies as a record of owner itself: under an
+// RRSIG whose signer is zoneName (RFC 4035 §5.3.1) and whose Labels field is
 // that of owner. An RRset expanded from a wildcard verifies with a
 // smaller one, but an NSEC or NSEC3 then says nothing about owner. A
 // check that cannot be carried out counts as not verified.

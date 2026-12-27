@@ -47,7 +47,7 @@ func (v *Verifier) Validate(ctx context.Context, qname string, qtype uint16) (*R
 		Verdict:  VerdictIndeterminate,
 		Evidence: Evidence{DNSKEYs: map[string][]string{}, DSes: map[string][]string{}, RRSIGs: map[string][]string{}},
 	}
-	result.work = newWork()
+	result.work = newWork(v.newZone)
 	defer func() { result.work = nil }()
 	if v.cutDiscovery == CutBySigner {
 		result.memo = lookupMemo{}
@@ -207,7 +207,7 @@ func (v *Verifier) validateOneHop(ctx context.Context, qname string, qtype uint1
 			return beyond, nil
 		}
 		if d.status == descendDescended || d.status == descendBogus {
-			v.addStep(result, summarizeZone(childName, d.zone, currentZone, d.ksk, d.sigs))
+			v.addStep(result, summarizeZone(childName, d.zone, d.answer, d.ksk, d.sigs))
 		}
 		switch d.status {
 		case descendDescended:
@@ -245,15 +245,15 @@ func (v *Verifier) validateOneHop(ctx context.Context, qname string, qtype uint1
 	return v.resolveLeaf(ctx, currentZone, currentName, qname, qtype, bySigner, result)
 }
 
-// resolveLeaf handles the final step of a hop: load qname/qtype into
-// currentZone and either return a terminal verdict or surface an
-// alias hop. CNAME at qname and DNAME at any ancestor of qname are
-// followed; missing rrsets fall through to NSEC / NSEC3 negative
-// proofs. bySigner (cuts found with CutBySigner) first runs the no-DS
-// test the label walk would have made below currentName
-// ([Verifier.insecureBelow]).
-func (v *Verifier) resolveLeaf(ctx context.Context, currentZone *dnssec.Zone, currentName, qname string, qtype uint16, bySigner bool, result *Result) (*hopOutcome, error) {
-	added, err := v.loadRecords(ctx, currentZone, qname, qtype, result)
+// resolveLeaf handles the final step of a hop: load the answer to
+// qname/qtype, one of the zone apex of name currentName, and either return
+// a terminal verdict or surface an alias hop. CNAME at qname and DNAME at
+// any ancestor of qname are followed; missing rrsets fall through to NSEC /
+// NSEC3 negative proofs. The verdict comes from this answer alone.
+// bySigner (cuts found with CutBySigner) first runs the no-DS test the
+// label walk would have made below currentName ([Verifier.insecureBelow]).
+func (v *Verifier) resolveLeaf(ctx context.Context, apex *dnssec.Zone, currentName, qname string, qtype uint16, bySigner bool, result *Result) (*hopOutcome, error) {
+	currentZone, added, err := v.loadAnswer(ctx, apex, currentName, qname, qtype, result)
 	if err != nil {
 		return nil, err
 	}
@@ -421,6 +421,7 @@ const (
 // descent is the outcome of one [Verifier.descendInto] step.
 type descent struct {
 	status descendStatus
+	answer *dnssec.Zone   // the answer to the DS query
 	zone   *dnssec.Zone   // the child zone, once its DNSKEYs are loaded
 	ksk    *dnssec.DNSKey // the child KSK, when descended
 	sigs   []SigCheck     // the DS, then DNSKEY, RRSIG checks made
@@ -439,30 +440,33 @@ type descent struct {
 // that ask for DS at a non-zone-cut name (e.g. qname itself) still
 // proceed to leaf resolution. With wantsDS the DS itself is what the query
 // is for, and childName is a NoCut when it has one.
-func (v *Verifier) descendInto(ctx context.Context, parentZone *dnssec.Zone, parentName, childName string, wantsDS bool, result *Result) (descent, error) {
-	dsCount, err := v.loadRecords(ctx, parentZone, childName, types.TypeDS, result)
+//
+// parent holds the DNSKEYs of the zone parentName; the DS or the proof comes
+// from the answer to the DS query alone.
+func (v *Verifier) descendInto(ctx context.Context, parent *dnssec.Zone, parentName, childName string, wantsDS bool, result *Result) (descent, error) {
+	answer, dsCount, err := v.loadAnswer(ctx, parent, parentName, childName, types.TypeDS, result)
 	if err != nil {
 		return descent{status: descendBogus}, err
 	}
 	if dsCount == 0 {
-		return v.noDSDescent(parentZone, parentName, childName, result), nil
+		return v.noDSDescent(answer, parentName, childName, result), nil
 	}
 	if wantsDS {
 		return descent{status: descendNoCut}, nil
 	}
 
 	// DS rrset must be signed by parent zone's keys.
-	dsCheck, err := v.checkRRSet(parentZone, parentName, childName, types.TypeDS, dnssec.KeyModeNone, result)
+	dsCheck, err := v.checkRRSet(answer, parentName, childName, types.TypeDS, dnssec.KeyModeNone, result)
 	if err != nil {
 		return descent{status: descendBogus}, err
 	}
-	d := descent{status: descendBogus, sigs: dsCheck.sigs}
+	d := descent{status: descendBogus, answer: answer, sigs: dsCheck.sigs}
 	if !dsCheck.ok {
 		result.BogusReason = fmt.Sprintf("DS rrset for %s did not verify under %s", childName, parentName)
 		result.ReasonCode = dsCheck.code
 		return d, nil
 	}
-	if dsSetUnusable(parentZone, childName) {
+	if dsSetUnusable(answer, childName) {
 		result.InsecureReason = fmt.Sprintf(
 			"no DS for %s at %s has a supported algorithm and digest type", childName, parentName)
 		return descent{status: descendInsecure, code: CodeDSUnsupported, sigs: dsCheck.sigs}, nil
@@ -470,7 +474,7 @@ func (v *Verifier) descendInto(ctx context.Context, parentZone *dnssec.Zone, par
 
 	// The child zone gets no parent pointer: the keys that may sign its
 	// DNSKEY rrset are exactly those matched below, against the DS rrset
-	// that has just verified, and no other DS in parentZone counts.
+	// that has just verified, and no other DS in the answer counts.
 	d.zone = v.newZone()
 	if _, err := v.loadRecords(ctx, d.zone, childName, types.TypeDNSKEY, result); err != nil {
 		return d, err
@@ -479,13 +483,13 @@ func (v *Verifier) descendInto(ctx context.Context, parentZone *dnssec.Zone, par
 	// Match the child's keys against the parent's (validated) DS
 	// records, and trust exactly those keys as KSKs: the DNSKEY rrset
 	// must verify under one of them.
-	ksks, err := matchKSKWithDS(d.zone, parentZone, childName, result.work.sigs)
+	ksks, err := matchKSKWithDS(d.zone, answer, childName, result.work.sigs)
 	if err != nil {
 		result.BogusReason = err.Error()
 		result.ReasonCode = keyMatchCode(err)
 		return d, nil
 	}
-	trustKeys(d.zone, ksks)
+	result.work.sigs.trust(childName, ksks)
 
 	dnskeyCheck, err := v.checkRRSet(d.zone, childName, childName, types.TypeDNSKEY, dnssec.KeyModeKSK, result)
 	if err != nil {
@@ -502,28 +506,20 @@ func (v *Verifier) descendInto(ctx context.Context, parentZone *dnssec.Zone, par
 	return d, nil
 }
 
-// withVerifiedKeys returns a zone holding the records of z, the zone
-// named name, but of the DNSKEYs only those of the rrset at name, which
-// has just verified. Signatures over the zone's data are checked with the
-// keys in the returned zone, and [Verifier.applyRecords] adds none to it.
+// withVerifiedKeys returns a zone holding, of the records of z, the answer
+// to the DNSKEY query for the zone named name, the DNSKEY rrset at name,
+// which has just verified, with its RRSIGs. Signatures over the zone's data
+// are checked with these keys from now on ([sigChecker.setKeys]).
 func (v *Verifier) withVerifiedKeys(z *dnssec.Zone, name string, w *work) *dnssec.Zone {
 	out := v.newZone()
-	for _, rr := range z.AllRecords() {
-		if rr.Type != types.TypeDNSKEY {
-			w.sigs.addRR(out, rr)
-		}
-	}
 	for _, rr := range z.FindRRSet(name, types.TypeDNSKEY) {
-		w.sigs.addRR(out, rr)
+		out.AddRR(rr)
 	}
+	for _, sig := range rrsigsOver(z, name, types.TypeDNSKEY, name) {
+		out.AddRR(sig.rr)
+	}
+	w.sigs.setKeys(out, name)
 	return out
-}
-
-// trustKeys authenticates each of keys as a KSK of z.
-func trustKeys(z *dnssec.Zone, keys []*dnssec.DNSKey) {
-	for _, k := range keys {
-		z.AddTrustedKey(k)
-	}
 }
 
 // signingKSK returns the authenticated KSK that signed a zone's DNSKEY
@@ -623,7 +619,7 @@ func (v *Verifier) validateRoot(ctx context.Context, result *Result) (*dnssec.Zo
 		setBogus(result, ".", err.Error(), CodeTrustAnchorMismatch)
 		return nil, nil
 	}
-	trustKeys(rootZone, rootKSKs)
+	result.work.sigs.trust(".", rootKSKs)
 	check, err := v.checkRRSet(rootZone, ".", ".", types.TypeDNSKEY, dnssec.KeyModeKSK, result)
 	if err != nil {
 		return nil, err
@@ -651,6 +647,23 @@ func (v *Verifier) loadRecords(ctx context.Context, z *dnssec.Zone, name string,
 		return 0, err
 	}
 	return v.applyRecords(records, z, name, qtype, result), nil
+}
+
+// loadAnswer issues one query in the zone apex of name apexName and returns
+// the answer as a zone of its own, with the count of [applyRecords]. The
+// answers of one zone are not joined: each carries all that its data or its
+// denial takes (RFC 4035 §3.1, RFC 5155 §7.2), and a server may give the
+// same RRset other data or signatures in the next. Only the DNSKEY rrset at
+// the apex is the one that apex holds, which the walk has verified.
+func (v *Verifier) loadAnswer(ctx context.Context, apex *dnssec.Zone, apexName, name string, qtype uint16, result *Result) (*dnssec.Zone, int, error) {
+	z := v.newZone()
+	if qtype == types.TypeDNSKEY && dnssec.EqualCanonicalNames(name, apexName) {
+		for _, rr := range apex.AllRecords() {
+			z.AddRR(rr)
+		}
+	}
+	count, err := v.loadRecords(ctx, z, name, qtype, result)
+	return z, count, err
 }
 
 // fetchRecords returns the records of one lookup without placing them in
@@ -709,7 +722,14 @@ func (v *Verifier) fetchRecords(ctx context.Context, name string, qtype uint16, 
 // that holds that rrset already, because the walk verified it, keeps it as
 // it is: a second answer to the query, which may differ from the first,
 // adds no DNSKEY, and the records counted are the verified ones.
+//
+// An RRSIG is added once: each in z is checked.
 func (v *Verifier) applyRecords(records []*zone.ResourceRecord, z *dnssec.Zone, name string, qtype uint16, result *Result) int {
+	result.work.nextAnswer()
+	seen := map[sigRecord]struct{}{}
+	for _, rr := range z.FindRRSet(name, types.TypeRRSIG) {
+		seen[sigRecordOf(rr)] = struct{}{}
+	}
 	count := 0
 	takesKeys := qtype == types.TypeDNSKEY
 	if takesKeys {
@@ -720,7 +740,13 @@ func (v *Verifier) applyRecords(records []*zone.ResourceRecord, z *dnssec.Zone, 
 		if rr.Type == types.TypeDNSKEY && (!takesKeys || !dnssec.EqualCanonicalNames(rr.Label, name)) {
 			continue
 		}
-		result.work.sigs.addRR(z, rr)
+		if rr.Type == types.TypeRRSIG {
+			if _, twice := seen[sigRecordOf(rr)]; twice {
+				continue
+			}
+			seen[sigRecordOf(rr)] = struct{}{}
+		}
+		z.AddRR(rr)
 		switch rr.Type {
 		case types.TypeDNSKEY, types.TypeDS:
 			result.work.addEvidence(&result.Evidence, rr.Type, rr.Label, rr.Value)
@@ -732,6 +758,18 @@ func (v *Verifier) applyRecords(records []*zone.ResourceRecord, z *dnssec.Zone, 
 		}
 	}
 	return count
+}
+
+// sigRecord names an RRSIG record by its content: two that differ in the TTL
+// are the same one (RFC 2181 §5).
+type sigRecord struct {
+	owner string // canonical
+	class uint16
+	value string
+}
+
+func sigRecordOf(rr *zone.ResourceRecord) sigRecord {
+	return sigRecord{dnsname.Canonical(rr.Label), rr.Class, rr.Value}
 }
 
 // rrsigCoveredMnemonic names the type an RRSIG covers, the type part of

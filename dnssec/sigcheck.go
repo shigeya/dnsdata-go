@@ -3,6 +3,7 @@ package dnssec
 import (
 	"errors"
 	"slices"
+	"sync"
 )
 
 // SigStatus classifies the outcome of checking one RRSIG
@@ -74,6 +75,12 @@ type SigResult struct {
 // mode, and verifies when it verifies under any one of the remaining
 // keys; otherwise the status and error are those of the first key.
 func (z *Zone) CheckRRSIG(name string, typeCovered uint16, rrsig *RRSig, mode KeyVerifyMode) (SigStatus, error) {
+	return z.checkRRSIG(name, rrsig, mode, func() *canonicalRRSet { return z.canonicalRRSet(name, typeCovered) })
+}
+
+// checkRRSIG is [Zone.CheckRRSIG] over the RRset at name that covered
+// returns, which is called only when there is a key to check it with.
+func (z *Zone) checkRRSIG(name string, rrsig *RRSig, mode KeyVerifyMode, covered func() *canonicalRRSet) (SigStatus, error) {
 	if s := z.validityStatus(rrsig); s != SigVerified {
 		return s, nil
 	}
@@ -84,7 +91,7 @@ func (z *Zone) CheckRRSIG(name string, typeCovered uint16, rrsig *RRSig, mode Ke
 	if len(keys) == 0 {
 		return SigNoMatchingKey, err
 	}
-	digestTarget, err := z.CreateDigestTarget(rrsig, name, typeCovered)
+	digestTarget, err := covered().digestTarget(rrsig)
 	if err != nil {
 		return SigInvalid, err
 	}
@@ -109,8 +116,9 @@ func (z *Zone) findSigningKeys(rrsig *RRSig) []*DNSKey {
 func (z *Zone) CheckRRSet(name string, typeCovered uint16, mode KeyVerifyMode, signer string) []SigResult {
 	sigs := z.FindRRSIGs(name, typeCovered, signer)
 	out := make([]SigResult, 0, len(sigs))
+	covered := sync.OnceValue(func() *canonicalRRSet { return z.canonicalRRSet(name, typeCovered) })
 	for _, sig := range sigs {
-		s, err := z.CheckRRSIG(name, typeCovered, sig, mode)
+		s, err := z.checkRRSIG(name, sig, mode, covered)
 		out = append(out, SigResult{RRSig: sig, Status: s, Err: err})
 	}
 	return out

@@ -217,30 +217,32 @@ func (z *Zone) FindDNSKey(signerName string, keyTag uint16) *DNSKey {
 // §5), which the signature covers. The caller must treat this as a
 // verification failure.
 func (z *Zone) CreateDigestTarget(rrsig *RRSig, name string, typeCovered uint16) ([]byte, error) {
-	rrset := z.FindRRSet(name, typeCovered)
+	return z.canonicalRRSet(name, typeCovered).digestTarget(rrsig)
+}
+
+// canonicalRRSet is an RRset in the form its RRSIGs cover: what is the same
+// for all of them, so that an RRset with many is encoded and sorted once.
+type canonicalRRSet struct {
+	name   string
+	first  *zone.ResourceRecord // nil when there is no RRset to cover
+	bodies [][]byte             // RDLENGTH and RDATA, sorted, each once
+	err    error                // why the bodies could not be made
+}
+
+func (z *Zone) canonicalRRSet(name string, rrtype uint16) *canonicalRRSet {
+	rrset := z.FindRRSet(name, rrtype)
 	if len(rrset) == 0 {
-		return nil, nil
+		return &canonicalRRSet{}
 	}
 	class := rrset[0].Class
 	if slices.ContainsFunc(rrset, func(rr *zone.ResourceRecord) bool { return rr.Class != class }) {
-		return nil, nil
+		return &canonicalRRSet{}
 	}
+	bodies, err := z.canonicalBodies(rrset)
+	return &canonicalRRSet{name: name, first: rrset[0], bodies: bodies, err: err}
+}
 
-	// RFC 4035 §5.3.2: when RRSIG.Labels is fewer than the number of
-	// labels in the rrset's owner name, the answer was synthesised by
-	// wildcard expansion. The verifier reconstructs the original
-	// wildcard owner ("*." + the right-most RRSIG.Labels labels of
-	// name) and signs with that owner instead.
-	digestOwner := rrset[0].Label
-	if expected := LabelCount(name); int(rrsig.Labels) < expected {
-		digestOwner = "*." + LastNLabels(name, int(rrsig.Labels))
-	}
-
-	headerBytes, err := wireHeaderForOwner(digestOwner, rrset[0].Type, class)
-	if err != nil {
-		return nil, fmt.Errorf("%w: wire header: %v", ErrDNSSEC, err)
-	}
-
+func (z *Zone) canonicalBodies(rrset []*zone.ResourceRecord) ([][]byte, error) {
 	bodies := make([][]byte, 0, len(rrset))
 	for _, rr := range rrset {
 		var b wire.Builder
@@ -260,7 +262,32 @@ func (z *Zone) CreateDigestTarget(rrsig *RRSig, name string, typeCovered uint16)
 	// same record, e.g. one NSEC answering both a DS probe and the leaf
 	// query. UPSTREAM_FEEDBACK.md UF-005.
 	slices.SortFunc(bodies, func(a, b []byte) int { return bytes.Compare(a[2:], b[2:]) })
-	bodies = slices.CompactFunc(bodies, bytes.Equal)
+	return slices.CompactFunc(bodies, bytes.Equal), nil
+}
+
+// digestTarget is what rrsig covers of s; see [Zone.CreateDigestTarget].
+func (s *canonicalRRSet) digestTarget(rrsig *RRSig) ([]byte, error) {
+	if s.first == nil {
+		return nil, nil
+	}
+
+	// RFC 4035 §5.3.2: when RRSIG.Labels is fewer than the number of
+	// labels in the rrset's owner name, the answer was synthesised by
+	// wildcard expansion. The verifier reconstructs the original
+	// wildcard owner ("*." + the right-most RRSIG.Labels labels of
+	// name) and signs with that owner instead.
+	digestOwner := s.first.Label
+	if expected := LabelCount(s.name); int(rrsig.Labels) < expected {
+		digestOwner = "*." + LastNLabels(s.name, int(rrsig.Labels))
+	}
+
+	headerBytes, err := wireHeaderForOwner(digestOwner, s.first.Type, s.first.Class)
+	if err != nil {
+		return nil, fmt.Errorf("%w: wire header: %v", ErrDNSSEC, err)
+	}
+	if s.err != nil {
+		return nil, s.err
+	}
 
 	digestTarget, err := rrsig.RDataDigestTarget()
 	if err != nil {
@@ -269,7 +296,7 @@ func (z *Zone) CreateDigestTarget(rrsig *RRSig, name string, typeCovered uint16)
 
 	var out wire.Builder
 	out.AppendBytes(digestTarget)
-	for _, body := range bodies {
+	for _, body := range s.bodies {
 		out.AppendBytes(headerBytes)
 		out.AppendUint32(rrsig.OriginalTTL)
 		out.AppendBytes(body)

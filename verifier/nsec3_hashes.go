@@ -34,11 +34,15 @@ type nsec3HashInput struct {
 type nsec3Hashes struct {
 	computed  map[nsec3HashInput][]byte // nil for a name that has no hash
 	exhausted bool
+	sets      map[*dnssec.Zone]*nsec3Set // of the answer at hand
 }
 
 func newNSEC3Hashes() *nsec3Hashes {
-	return &nsec3Hashes{computed: map[nsec3HashInput][]byte{}}
+	return &nsec3Hashes{computed: map[nsec3HashInput][]byte{}, sets: map[*dnssec.Zone]*nsec3Set{}}
 }
+
+// forget drops what is kept of the answer at hand.
+func (h *nsec3Hashes) forget() { clear(h.sets) }
 
 // of returns H(name) under params; ok is false when there is none.
 func (h *nsec3Hashes) of(name string, params nsec3Params) (hash []byte, ok bool) {
@@ -84,13 +88,17 @@ type nsec3Owner struct {
 	hash   string
 }
 
-// nsec3sOf returns the NSEC3s of z that can take part in a proof
+// nsec3sOf returns the NSEC3s of z, an answer, that can take part in a proof
 // ([nsec3Handlers]), or none once h is exhausted.
 func (h *nsec3Hashes) nsec3sOf(z *dnssec.Zone) *nsec3Set {
+	if set, seen := h.sets[z]; seen {
+		return set
+	}
 	set := &nsec3Set{hashes: h, byOwner: map[nsec3Owner][]nsec3Candidate{}}
 	if h.exhausted {
 		return set
 	}
+	h.sets[z] = set
 	index := map[nsec3Params]int{}
 	for _, c := range nsec3Handlers(z) {
 		p := nsec3Params{iterations: c.h.Iterations, salt: string(c.h.Salt)}
