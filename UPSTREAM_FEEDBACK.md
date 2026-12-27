@@ -74,18 +74,18 @@ work shows as v0.4.0.
 | [UF-021](#uf-021) | The keys the verifier uses are not always the keys it verified: a DNSKEY under another spelling of the zone's name, an unverified DS in the parent, a second DNSKEY answer | `zone/dns_zone.ts`, `verifier/chain.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | v0.21.0 | v0.21.0 | v0.21.0 |
 | [UF-022](#uf-022) | NSEC, NSEC3 and RRSIG records are accepted in denial and wildcard proofs where they prove nothing | `verifier/negative.ts`, `verifier/leaf_negative.ts`, `verifier/wildcard.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | v0.21.0 | v0.21.0 | v0.21.0 |
 | [UF-023](#uf-023) | For a record given as text, the verifier uses or returns more than the octets its signature covers: RRSIG dates (in dnsdata-js every number) wider than their field, extra text after an alias target or a value, the TTL received | `dnssec/rrsig.ts`, `verifier/alias.ts`, `verifier/answer.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | v0.21.0 | v0.21.0 | v0.21.0 |
-| [UF-024](#uf-024) | A response with the TC flag set, which may lack records, is used as if it were complete by every path but UDP: an answer cut short is Bogus or Indeterminate, and stays in the cache. Fixed: it is an error, and the next server is tried | `resolver/message.ts`, `resolver/{doh,dot,auth}/client.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
-| [UF-025](#uf-025) | A DNSKEY without the Zone Key flag, or with a protocol other than 3, verifies signatures | `dnssec/dnssec_zone.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
-| [UF-026](#uf-026) | NSEC3 hashing is not limited, so one response can cost seconds or more. Fixed: an NSEC3 with more than 50 iterations is not used in a proof, and one validation computes at most 3,000 hashes | `verifier/negative.ts`, `verifier/nsec3_hashes.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
-| [UF-027](#uf-027) | Signature checks are not limited: each RRSIG is checked under every DNSKEY with its key tag, again at each step. Fixed: one validation makes at most 3,000 checks, and past that is Bogus (`sig-check-limit`); an RSA key above 4096 bits is not used | `verifier/sig_checks.ts`, `dnssec/dnskey.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
-| [UF-028](#uf-028) | With NSEC, the root is never found to be the closest encloser, so the denial of a top-level domain is Indeterminate | `verifier/leaf_negative.ts::closest_encloser_nsec` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
-| [UF-029](#uf-029) | A query of type DS at a signed delegation is Bogus with the label walk, which has gone on into the child. Fixed: Secure | `verifier/chain.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
-| [UF-030](#uf-030) | A query of type RRSIG answered with RRSIGs is Bogus, though they are never signed. Fixed: Indeterminate | `verifier/chain.ts::resolve_leaf` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
-| [UF-031](#uf-031) | A DS with a SHA-1 digest is used next to one with a SHA-256 digest (RFC 4509 §3) | `verifier/chain.ts::match_ksk_with_ds` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
-| [UF-032](#uf-032) | The label walk joins the answers of one zone, so an RRset that differs between two answers does not verify, and the work grows with every answer. Fixed: each answer is judged by itself | `verifier/chain.ts`, `verifier/sig_checks.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
-| [UF-033](#uf-033) | dnsdata-js reads malformed base64 and hexadecimal in RRSIG, DNSKEY, DS, NSEC3 and trust anchors, and does not find an RRSIG over `TYPE1`. Fixed: read as in Go | `dnssec/{rrsig,dnskey,ds,nsec3}.ts`, `verifier/chain.ts` | bug | fixed in dnsdata-js; Go and dnsdata-rs not affected | — | unreleased | — |
-| [UF-034](#uf-034) | White space within the digest of a trust anchor, and line ends within a digest, key or signature given as text, are not read, against RFC 4034. Fixed: read, and an anchor that is not read is named | `dnssec/presentation.ts`, `dnssec/rrsig.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
-| [UF-035](#uf-035) | Letters outside ASCII whose other case is an ASCII letter are read as that letter in NSEC3 hashes and the names of SvcParamKeys. Fixed: malformed | `dnssec/nsec3.ts`, `zone/rr/svcb_rr.ts`, `types/dns_type_table.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
+| [UF-024](#uf-024) | A response with the TC flag set, which may lack records, is used as if it were complete by every path but UDP: an answer cut short is Bogus or Indeterminate, and stays in the cache. Fixed: it is an error, and the next server is tried | `resolver/message.ts`, `resolver/{doh,dot,auth}/client.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.22.0 | v0.22.0 | v0.22.0 |
+| [UF-025](#uf-025) | A DNSKEY without the Zone Key flag, or with a protocol other than 3, verifies signatures | `dnssec/dnssec_zone.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.22.0 | v0.22.0 | v0.22.0 |
+| [UF-026](#uf-026) | NSEC3 hashing is not limited, so one response can cost seconds or more. Fixed: an NSEC3 with more than 50 iterations is not used in a proof, and one validation computes at most 3,000 hashes | `verifier/negative.ts`, `verifier/nsec3_hashes.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | v0.22.0 | v0.22.0 | v0.22.0 |
+| [UF-027](#uf-027) | Signature checks are not limited: each RRSIG is checked under every DNSKEY with its key tag, again at each step. Fixed: one validation makes at most 3,000 checks, and past that is Bogus (`sig-check-limit`); an RSA key above 4096 bits is not used | `verifier/sig_checks.ts`, `dnssec/dnskey.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | v0.22.0 | v0.22.0 | v0.22.0 |
+| [UF-028](#uf-028) | With NSEC, the root is never found to be the closest encloser, so the denial of a top-level domain is Indeterminate | `verifier/leaf_negative.ts::closest_encloser_nsec` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.22.0 | v0.22.0 | v0.22.0 |
+| [UF-029](#uf-029) | A query of type DS at a signed delegation is Bogus with the label walk, which has gone on into the child. Fixed: Secure | `verifier/chain.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.22.0 | v0.22.0 | v0.22.0 |
+| [UF-030](#uf-030) | A query of type RRSIG answered with RRSIGs is Bogus, though they are never signed. Fixed: Indeterminate | `verifier/chain.ts::resolve_leaf` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.22.0 | v0.22.0 | v0.22.0 |
+| [UF-031](#uf-031) | A DS with a SHA-1 digest is used next to one with a SHA-256 digest (RFC 4509 §3) | `verifier/chain.ts::match_ksk_with_ds` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.22.0 | v0.22.0 | v0.22.0 |
+| [UF-032](#uf-032) | The label walk joins the answers of one zone, so an RRset that differs between two answers does not verify, and the work grows with every answer. Fixed: each answer is judged by itself | `verifier/chain.ts`, `verifier/sig_checks.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | v0.22.0 | v0.22.0 | v0.22.0 |
+| [UF-033](#uf-033) | dnsdata-js reads malformed base64 and hexadecimal in RRSIG, DNSKEY, DS, NSEC3 and trust anchors, and does not find an RRSIG over `TYPE1`. Fixed: read as in Go | `dnssec/{rrsig,dnskey,ds,nsec3}.ts`, `verifier/chain.ts` | bug | fixed in dnsdata-js; Go and dnsdata-rs not affected | — | v0.22.0 | — |
+| [UF-034](#uf-034) | White space within the digest of a trust anchor, and line ends within a digest, key or signature given as text, are not read, against RFC 4034. Fixed: read, and an anchor that is not read is named | `dnssec/presentation.ts`, `dnssec/rrsig.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.22.0 | v0.22.0 | v0.22.0 |
+| [UF-035](#uf-035) | Letters outside ASCII whose other case is an ASCII letter are read as that letter in NSEC3 hashes and the names of SvcParamKeys. Fixed: malformed | `dnssec/nsec3.ts`, `zone/rr/svcb_rr.ts`, `types/dns_type_table.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.22.0 | v0.22.0 | v0.22.0 |
 
 UF status legend:
 
@@ -686,7 +686,7 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 
 **dnsdata-rs:** the same, with `is_truncated()` on the errors of `dnsdata-net`; in dnsdata-wasm `dohResolver` tries the next provider (`DoHTruncatedError`), and a JavaScript resolver's truncated message is a `VerifierResolverError`.
 
-**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.22.0.
 
 ---
 
@@ -704,7 +704,7 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 
 **dnsdata-rs:** the same (`Dnskey::signs_zone_data`). Tests in `tests/{dnssec_zone,verifier_keyauth}.rs`.
 
-**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.22.0.
 
 ---
 
@@ -722,7 +722,7 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 
 **dnsdata-js, dnsdata-rs:** the same. Tests in `tests/resolver/memory/hierarchy.spec.ts` and `nsec3_hash_limit.spec.ts`, and in `tests/resolver_memory_signed.rs` and `resolver_memory_signed/nsec3_hash_limit.rs`.
 
-**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.22.0.
 
 ---
 
@@ -740,7 +740,7 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 
 **dnsdata-js, dnsdata-rs:** the same.
 
-**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.22.0.
 
 ---
 
@@ -754,7 +754,7 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 
 **Fix.** The root counts as an ancestor. Tests: `nope.`, `a.nope.` and `zz.` in `resolver/memory/denial_proof_test.go`.
 
-**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.22.0.
 
 ---
 
@@ -768,7 +768,7 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 
 **Fix.** A query of type DS ends in the parent. Where there is no DS, nothing changes: an unsigned delegation is Insecure. Tests: `child.test./DS` and others in `resolver/memory/denial_proof_test.go`.
 
-**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.22.0.
 
 ---
 
@@ -782,7 +782,7 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 
 **Fix.** The verdict is Indeterminate: nothing says whether the RRSIGs are those of the zone. A denial is decided as before. Tests: `resolver/memory/denial_proof_test.go`.
 
-**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.22.0.
 
 ---
 
@@ -796,7 +796,7 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 
 **Fix.** That. A SHA-256 DS of an algorithm the library does not implement does not count, or the delegation would become Insecure. Trust anchors are used as configured. Tests: `verifier/ds_support_test.go`.
 
-**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.22.0.
 
 ---
 
@@ -812,7 +812,7 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 
 **dnsdata-js, dnsdata-rs:** the same.
 
-**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.22.0.
 
 ---
 
@@ -826,7 +826,7 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 
 **Fix.** dnsdata-js reads the records of the chain as Go does (`dnssec/presentation.ts`, `dnssec/nsec.ts`), and the digest of a trust anchor. `Result.bogusReason` names a trust anchor whose digest is not read. A type of an NSEC whose name is not read is left out, in all three; an NSEC signed with that type then does not verify, since the bitmap that is checked is the one of the types that were read. Tests: `tests/dnssec/presentation_text.spec.ts`, `tests/dnssec/dnssec_rr.spec.ts`, `tests/verifier/trust_anchor_text.spec.ts`. The other types with base64 or hexadecimal (CERT, OPENPGPKEY, SSHFP, SVCB, TLSA, and the generic form of RFC 3597) are still read as before.
 
-**Tracking:** fixed in dnsdata-js (unreleased).
+**Tracking:** fixed in dnsdata-js v0.22.0.
 
 ---
 
@@ -840,7 +840,7 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 
 **Fix.** Spaces, tabs, CR and LF are left out of those texts, in records and trust anchors alike, in all three. What is left is read as strictly as before (UF-033), and other characters that Unicode calls white space are refused. The salt and the hash of an NSEC3 may not have white space (RFC 5155 §3.3): there it still ends the field. When no trust anchor matches, `Result.BogusReason` names those whose digest is empty or not hexadecimal. Tests: `dnssec/white_space_test.go`, `verifier/anchor_text_test.go`, with the same cases in every sibling.
 
-**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.22.0.
 
 ---
 
@@ -854,7 +854,7 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 
 **Fix.** Only the letters of ASCII have two cases there, as in names (RFC 4343). A record with another one is now malformed. Tests: `dnssec/letter_case_test.go`, `zone/svcb_test.go`, with the same cases in every sibling.
 
-**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.22.0.
 
 ---
 
