@@ -83,6 +83,7 @@ work shows as v0.4.0.
 | [UF-030](#uf-030) | A query of type RRSIG answered with RRSIGs is Bogus, though they are never signed. Fixed: Indeterminate | `verifier/chain.ts::resolve_leaf` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
 | [UF-031](#uf-031) | A DS with a SHA-1 digest is used next to one with a SHA-256 digest (RFC 4509 §3) | `verifier/chain.ts::match_ksk_with_ds` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
 | [UF-032](#uf-032) | The label walk joins the answers of one zone, so an RRset that differs between two answers does not verify. Fixed: each answer is judged by itself | `verifier/chain.ts`, `verifier/sig_checks.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
+| [UF-033](#uf-033) | dnsdata-js reads malformed base64 and hexadecimal in RRSIG, DNSKEY, DS, NSEC3 and trust anchors, and does not find an RRSIG over `TYPE1`. Fixed: read as in Go | `dnssec/{rrsig,dnskey,ds,nsec3}.ts`, `verifier/chain.ts` | bug | fixed in dnsdata-js; Go and dnsdata-rs not affected | — | unreleased | — |
 
 UF status legend:
 
@@ -810,6 +811,20 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 **dnsdata-js, dnsdata-rs:** the same.
 
 **Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+
+---
+
+## UF-033
+
+### dnsdata-js read other texts of a record than Go
+
+**TS source:** `packages/core/src/dnssec/{rrsig,dnskey,ds,nsec,nsec3,dnssec_zone}.ts`, `packages/core/src/verifier/chain.ts::match_ksks_with_anchors`. Go and dnsdata-rs are not affected.
+
+**Problem.** `Buffer.from` skips characters that are not base64 and stops at the first that is not hexadecimal, so the text of a signature, key, digest or salt with such a character was read where Go refuses it. `find_rrsigs` chose the RRSIGs by the first characters of their value, so one with the type covered written `TYPE1` or followed by a tab was not found. `trim()` and `\s` also know other white space than Go. The verdicts differed for records given as text; what was read still had to match the signed data, so nothing forged verified.
+
+**Fix.** dnsdata-js reads the records of the chain as Go does (`dnssec/presentation.ts`), and the digest of a trust anchor. `Result.bogusReason` names a trust anchor whose digest is not read. Tests: `tests/dnssec/presentation_text.spec.ts`, `tests/verifier/trust_anchor_text.spec.ts`. The other types with base64 or hexadecimal (CERT, OPENPGPKEY, SSHFP, SVCB, TLSA, and the generic form of RFC 3597) are still read as before.
+
+**Tracking:** fixed in dnsdata-js (unreleased).
 
 ---
 
