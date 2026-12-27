@@ -11,7 +11,8 @@ import (
 // or other JSON-friendly structs from this package, and the public
 // field tags match the cross-language schema agreed with dnsdata-js.
 type Result struct {
-	// Verdict is the four-state classification for this query.
+	// Verdict is the classification for this query, one of the six
+	// [Verdict] values.
 	Verdict Verdict `json:"verdict"`
 
 	// Chain enumerates each zone visited from root to the qname's
@@ -243,9 +244,9 @@ type ZoneStep struct {
 // classification is the one [dnssec.Zone.CheckRRSIG] makes, shared with
 // [Result.ReasonCode].
 //
-// A KSK's RRSIG over the DNSKEY rrset counts as verified once the KSK
-// matches its DS (or trust anchor), as [dnssec.Zone.VerifyRRSIG] has
-// always decided it.
+// An RRSIG over the DNSKEY rrset is [SigVerified] only when its signature
+// verifies under a key that matches a DS (or a trust anchor); one made by
+// any other key of the zone is [SigNoMatchingKey].
 type SigCheck struct {
 	// Name and RRType identify the covered rrset (RRType is the RRSIG's
 	// type covered).

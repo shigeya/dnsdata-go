@@ -17,9 +17,12 @@ import "errors"
 //     returns these: Bogus and Insecure are verdicts, not errors. Each
 //     [Result.ReasonCode] maps to one of them (see the Code constants).
 var (
-	// ErrVerifier is the umbrella error wrapping every verifier-side
-	// failure. Useful for `errors.Is(err, ErrVerifier)` checks at the
-	// outer boundary. Returned by Validate.
+	// ErrVerifier is returned by Validate when the records were fetched
+	// but could not be checked: every signature uses an unsupported
+	// algorithm ([ErrUnsupportedAlgo]), or a key, signature or record
+	// that decides the verdict is malformed. The other errors Validate
+	// returns ([ErrInvalidQName], [ErrResolver], [ErrChainTimeout]) do
+	// not wrap it.
 	ErrVerifier = errors.New("verifier error")
 
 	// ErrConfig is returned by [NewVerifier] when the supplied options

@@ -1,7 +1,8 @@
 // Package verifier walks a DNSSEC chain of trust from the root zone
 // down to a requested (qname, qtype), classifies the result as one of
-// Secure / Insecure / Bogus / Indeterminate, and surfaces the raw
-// evidence (DS / DNSKEY / RRSIG records) used along the way.
+// Secure / SecureNoData / SecureNXDomain / Insecure / Bogus /
+// Indeterminate, and surfaces the raw evidence (DS / DNSKEY / RRSIG
+// records) used along the way.
 //
 // # Architecture
 //
@@ -11,7 +12,8 @@
 // [github.com/shigeya/dnsdata-go/dnssec.Zone] instances and reuses the
 // signature-verification primitives from that package. As a result
 // the same Verifier can be driven by DoH (resolver/doh), authoritative
-// queries (resolver/auth, future), or any in-memory test fixture.
+// queries (resolver/auth), DNS over TLS (resolver/dot), or any in-memory
+// test fixture.
 //
 // # Scope
 //

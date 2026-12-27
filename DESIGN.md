@@ -48,6 +48,7 @@ type Result struct {
     InsecureAt     string        // zone where DS disappeared (Insecure verdict)
     InsecureReason string
     NegativeReason string        // proof behind SecureNoData / SecureNXDomain
+    NegativeSOA    *NegativeSOA  // verified SOA of a secure negative answer
     BogusAt        string        // zone where validation failed (Bogus verdict)
     BogusReason    string
     ReasonCode     string        // machine-readable code for Bogus / Insecure; Err() maps it to a sentinel
@@ -144,7 +145,10 @@ Both flavours feed dnsdata-js issues / PRs.
 
 ## 6. Roadmap
 
-Mirror of the schedule table in mailsec-probe `DESIGN.md §16`.
+Mirror of the schedule table in mailsec-probe `DESIGN.md §16`. The weekly
+"actuals" below record what shipped in that week and are not updated; the
+releases after them changed some of it (see the table at the end, the
+changelog, and the package documentation for the current behaviour).
 
 | Week | dnsdata-go side | mailsec-probe side |
 |------|------------------|---------------------|
@@ -290,7 +294,7 @@ NSEC / NSEC3 proof primitives — these are new in dnsdata-go (no TS
 equivalent existed) and are first candidates for forward-port into
 dnsdata-js when negative-proof support lands there.
 
-### After Week 6 (v0.3 – v0.7)
+### After Week 6 (v0.3 and later)
 
 The weekly schedule ended with Week 6. Later work shipped release by
 release; [`CHANGELOG.md`](CHANGELOG.md) has the detail and
