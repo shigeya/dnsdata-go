@@ -185,6 +185,55 @@ func TestNameOfSignature_WhereThePartsEnd(t *testing.T) {
 	if nameOfSignature(long, digest, nil) == nameOfSignature(short, digest, digest[:]) {
 		t.Error("octets moved from the key to the signature give the same name")
 	}
+	// The octets of the two are the same but for the length of the key.
+	other := sha256.Sum256([]byte("other data"))
+	length := func(n int) []byte { return binary.BigEndian.AppendUint64(nil, uint64(n)) }
+	signature := slices.Concat(other[:], length(1), []byte{9})
+	longer := NewDNSKey(nil, 256, 3, 0, slices.Concat(short.KeyData, digest[:], length(len(signature))))
+	if nameOfSignature(short, digest, signature) == nameOfSignature(longer, other, []byte{9}) {
+		t.Error("the name does not say where the key ends")
+	}
+}
+
+// padded is the RSA key k with zeros before its exponent, octets long in all:
+// another form of the same key.
+func padded(k *DNSKey, octets int) *DNSKey {
+	exponentOctets := int(k.KeyData[0])
+	exponent, modulus := k.KeyData[1:1+exponentOctets], k.KeyData[1+exponentOctets:]
+	size := octets - 3 - len(modulus)
+	return NewDNSKey(nil, 256, 3, k.Algorithm, slices.Concat([]byte{0, byte(size >> 8), byte(size)},
+		make([]byte, size-exponentOctets), exponent, modulus))
+}
+
+// The largest signature is that of an RSA key of 4096 bits, and the largest
+// key one whose exponent has 4096 bits too. For larger ones nothing is looked
+// up or remembered.
+func TestVerifiedSignatures_LargestParts(t *testing.T) {
+	for _, tc := range []struct {
+		keyOctets, signatureOctets int
+		wantUsed                   bool
+	}{{1027, 512, true}, {1028, 512, false}, {1027, 513, false}} {
+		key := NewDNSKey(nil, 256, 3, types.AlgoED25519, make([]byte, tc.keyOctets))
+		d := signedData{key, []byte("data"), make([]byte, tc.signatureOctets)}
+		v := NewVerifiedSignatures()
+		if ok, err := d.verify(v); ok || !errors.Is(err, ErrInvalidKey) {
+			t.Fatalf("key of %d octets: %v, %v", tc.keyOctets, ok, err)
+		}
+		v.add(d.name())
+		if ok, _ := d.verify(v); ok != tc.wantUsed {
+			t.Errorf("key of %d octets, signature of %d: the signature held is used: %v, want %v", tc.keyOctets, tc.signatureOctets, ok, tc.wantUsed)
+		}
+	}
+	signed := sign(t, signingKey(t, types.AlgoRSASHA256), []byte("data"))
+	for octets, wantLen := range map[int]int{1027: 1, 1028: 0} {
+		d := signedData{padded(signed.key, octets), signed.data, signed.signature}
+		v := NewVerifiedSignatures()
+		for range 2 {
+			if ok, err := d.verify(v); len(d.key.KeyData) != octets || !ok || err != nil || v.Len() != wantLen {
+				t.Errorf("RSA key of %d octets: %v, %v, %d remembered; want it to verify, %d", len(d.key.KeyData), ok, err, v.Len(), wantLen)
+			}
+		}
+	}
 }
 
 // What does not verify, and what cannot be checked, is not remembered, and
@@ -354,6 +403,26 @@ func TestVerifiedSignatures_KeyThatIsNotAZoneKey(t *testing.T) {
 	}
 	if s, err := other.CheckRRSIG(owner, types.TypeA, sig, KeyModeNone); s != SigNoMatchingKey || err != nil {
 		t.Errorf("the other key: %s, %v; want no-matching-key", s, err)
+	}
+}
+
+// A signature that verifies, by the key of a zone that does not have the
+// name, is rejected with the signature remembered too.
+func TestVerifiedSignatures_NameOutsideTheZone(t *testing.T) {
+	const owner, apex = "www.other.", "example."
+	key := signingKey(t, types.AlgoECDSAP256SHA256)
+	z, sig := signedA(t, owner, apex, key, dnskeyValue(256, 3, key))
+	target, err := z.CreateDigestTarget(sig, owner, types.TypeA)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v := NewVerifiedSignatures()
+	if ok, err := (signedData{key, target, sig.Signature}).verify(v); !ok || err != nil || v.Len() != 1 {
+		t.Fatalf("the signature: %v, %v, %d remembered", ok, err, v.Len())
+	}
+	z.SetVerifiedSignatures(v)
+	if s, err := z.CheckRRSIG(owner, types.TypeA, sig, KeyModeNone); s != SigInvalid || err != nil {
+		t.Errorf("%s, %v; want invalid", s, err)
 	}
 }
 

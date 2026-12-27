@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 	"time"
+	"unicode"
 
 	"github.com/shigeya/dnsdata-go/dnssec"
 	"github.com/shigeya/dnsdata-go/dnssec/signer"
@@ -50,7 +51,7 @@ func rememberedQuestions() []question {
 }
 
 // tamperings returns edits of an answer of n records: each record left out,
-// and each changed, a signature in one bit and any other in its last figure.
+// and each changed, a signature in one bit and any other as changedValue does.
 func tamperings(n int) map[string]func([]*zone.ResourceRecord, int) []*zone.ResourceRecord {
 	out := map[string]func([]*zone.ResourceRecord, int) []*zone.ResourceRecord{}
 	for i := range n {
@@ -72,13 +73,24 @@ func changed(rr *zone.ResourceRecord) *zone.ResourceRecord {
 		octets[5] ^= 1
 		return brokenSig(rr, map[int]string{last: base64.StdEncoding.EncodeToString(octets)})
 	}
-	return &zone.ResourceRecord{Label: rr.Label, TTL: rr.TTL, Class: rr.Class, Type: rr.Type,
-		Value: strings.Map(func(c rune) rune {
-			if c == '1' {
-				return '2'
-			}
-			return c
-		}, rr.Value)}
+	return &zone.ResourceRecord{Label: rr.Label, TTL: rr.TTL, Class: rr.Class, Type: rr.Type, Value: changedValue(rr.Value)}
+}
+
+// changedValue is value with other figures, or another first letter when it
+// has no 1, or a name when it has neither (the root).
+func changedValue(value string) string {
+	if strings.Contains(value, "1") {
+		return strings.ReplaceAll(value, "1", "2")
+	}
+	first := strings.IndexFunc(value, unicode.IsLetter)
+	if first < 0 {
+		return "changed."
+	}
+	other := "a"
+	if value[first] == 'a' || value[first] == 'A' {
+		other = "b"
+	}
+	return value[:first] + other + value[first+1:]
 }
 
 // One VerifiedSignatures is used for every question, in both orders and with
@@ -114,6 +126,11 @@ func TestVerifiedSignatures_SameResults(t *testing.T) {
 					if err != nil {
 						t.Fatal(err)
 					}
+					for _, rr := range resp.Records {
+						if changed(rr).Value == rr.Value {
+							t.Fatalf("%s is not changed: %s", types.RRTypeName(rr.Type), rr.Value)
+						}
+					}
 					for what, edit := range tamperings(len(resp.Records)) {
 						for _, m := range containModes {
 							compare(fmt.Sprintf("%s, %s %s %s", m.name, at.name, types.RRTypeName(at.qtype), what), edits{at: edit}, m.mode, q)
@@ -128,19 +145,25 @@ func TestVerifiedSignatures_SameResults(t *testing.T) {
 // Each signature that a validation needs is remembered, those of every zone,
 // and none is added by the same validation again.
 func TestVerifiedSignatures_Reused(t *testing.T) {
-	h := buildHierarchy(t)
+	nsec, nsec3 := buildHierarchy(t), buildHierarchyWith(t, &signer.NSEC3Options{})
 	for _, m := range containModes {
 		for _, tc := range []struct {
+			h    *hierarchy
 			q    question
 			want int
 		}{
 			// The DNSKEYs of three zones, two DS, and the answer.
-			{question{"www.example.test.", types.TypeA}, 6},
+			{nsec, question{"www.example.test.", types.TypeA}, 6},
+			// The CNAME, and the A record of the target.
+			{nsec, question{"alias.example.test.", types.TypeA}, 7},
 			// The SOA and two NSEC for the answer.
-			{question{"nope.example.test.", types.TypeA}, 8},
+			{nsec, question{"nope.example.test.", types.TypeA}, 8},
+			// The SOA and three NSEC3.
+			{nsec3, question{"nope.example.test.", types.TypeA}, 9},
 			// An NSEC beside the answer.
-			{question{"x.wild.example.test.", types.TypeA}, 7},
+			{nsec, question{"x.wild.example.test.", types.TypeA}, 7},
 		} {
+			h := tc.h
 			remembered := dnssec.NewVerifiedSignatures()
 			for range 2 {
 				// A new Verifier each time: what is remembered is not in it.
@@ -150,10 +173,15 @@ func TestVerifiedSignatures_Reused(t *testing.T) {
 					t.Errorf("%s, %s: %d remembered, want %d", m.name, tc.q.name, remembered.Len(), tc.want)
 				}
 			}
-			// Another name of the zone has one signature of its own.
+			// Another name of the zone has one signature of its own, and that
+			// of its NSEC3 when its DS is asked for.
+			want := tc.want + 1
+			if h == nsec3 && m.mode == verifier.CutByLabel {
+				want++
+			}
 			resultText(t, hashLimitVerifier(t, h, nil, m.mode, verifier.WithVerifiedSignatures(remembered)), question{"ns1.example.test.", types.TypeA})
-			if remembered.Len() != tc.want+1 {
-				t.Errorf("%s, %s and another name: %d remembered, want %d", m.name, tc.q.name, remembered.Len(), tc.want+1)
+			if remembered.Len() != want {
+				t.Errorf("%s, %s and another name: %d remembered, want %d", m.name, tc.q.name, remembered.Len(), want)
 			}
 		}
 	}

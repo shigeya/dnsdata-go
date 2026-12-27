@@ -12,6 +12,18 @@ import (
 // and the top-level domains, which most names share, are among the first.
 const maxVerifiedSignatures = 4096
 
+// The most octets of a signature and of a public key that a
+// [VerifiedSignatures] is used with. No DNSSEC algorithm has larger ones: an
+// RSA signature is as long as the modulus, and an RSA key is the length of
+// the exponent, in up to 3 octets, the exponent and the modulus, each of up
+// to 4096 bits (RFC 3110 §2). Larger ones are not hashed: a server can put
+// one beside thousands of keys or signatures that take no time to reject.
+const (
+	maxRSAOctets                 = maxRSAModulusBits / 8
+	maxRememberedSignatureOctets = maxRSAOctets
+	maxRememberedKeyOctets       = 3 + 2*maxRSAOctets
+)
+
 // VerifiedSignatures remembers signatures that verified, so that a set of
 // validations that see the same ones, such as those of the root zone, make
 // the public-key computation for each once. Create one for the set, give it
@@ -28,8 +40,10 @@ const maxVerifiedSignatures = 4096
 // outcome differs from that without it.
 //
 // A signature that did not verify, or could not be checked, is not
-// remembered. Nor is one beyond the first 4,096: it is checked again each
-// time.
+// remembered. Nor is one beyond the first 4,096, which a single zone with many
+// signatures can fill, or one of more than 512 octets or by a key of more than
+// 1,027, the most that DNSSEC allows. Each of these is checked again each
+// time, with the same outcome.
 //
 // The zero value is empty and ready to use. It is safe for concurrent use,
 // and must not be copied after its first use.
@@ -75,16 +89,20 @@ func (v *VerifiedSignatures) add(name signatureName) {
 // over data under a key, without computing it when v holds that it verifies.
 // A nil v holds nothing.
 func (v *VerifiedSignatures) verifyWith(data, signature []byte) func(*DNSKey) (bool, error) {
-	if v == nil {
-		return func(k *DNSKey) (bool, error) { return k.Verify(data, signature) }
+	compute := func(k *DNSKey) (bool, error) { return k.Verify(data, signature) }
+	if v == nil || len(signature) > maxRememberedSignatureOctets {
+		return compute
 	}
 	digest := sha256.Sum256(data) // once: any number of keys can have one tag
 	return func(k *DNSKey) (bool, error) {
+		if len(k.KeyData) > maxRememberedKeyOctets {
+			return compute(k)
+		}
 		name := nameOfSignature(k, digest, signature)
 		if v.has(name) {
 			return true, nil
 		}
-		ok, err := k.Verify(data, signature)
+		ok, err := compute(k)
 		if ok && err == nil {
 			v.add(name)
 		}
