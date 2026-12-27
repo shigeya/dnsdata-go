@@ -310,12 +310,16 @@ func (p *NSEC3Param) Clone() zone.RecordHandler {
 }
 
 // base32HexDecode decodes the base32hex (RFC 4648 §7) form used by
-// NSEC3 next-hashed-owner labels. Trailing `=` padding is stripped.
+// NSEC3 next-hashed-owner labels. Trailing `=` padding is stripped. Only
+// ASCII letters have two cases: [strings.ToUpper] also takes U+0131 to "I"
+// and U+017F to "S".
 func base32HexDecode(input string) ([]byte, error) {
 	const alphabet = "0123456789ABCDEFGHIJKLMNOPQRSTUV"
-	cleaned := strings.ToUpper(strings.TrimRight(input, "="))
 	var bits []uint8
-	for _, c := range cleaned {
+	for _, c := range strings.TrimRight(input, "=") {
+		if c >= 'a' && c <= 'z' {
+			c -= 'a' - 'A'
+		}
 		idx := strings.IndexRune(alphabet, c)
 		if idx < 0 {
 			return nil, fmt.Errorf("invalid base32hex character %q", c)

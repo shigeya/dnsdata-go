@@ -85,6 +85,7 @@ work shows as v0.4.0.
 | [UF-032](#uf-032) | The label walk joins the answers of one zone, so an RRset that differs between two answers does not verify. Fixed: each answer is judged by itself | `verifier/chain.ts`, `verifier/sig_checks.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
 | [UF-033](#uf-033) | dnsdata-js reads malformed base64 and hexadecimal in RRSIG, DNSKEY, DS, NSEC3 and trust anchors, and does not find an RRSIG over `TYPE1`. Fixed: read as in Go | `dnssec/{rrsig,dnskey,ds,nsec3}.ts`, `verifier/chain.ts` | bug | fixed in dnsdata-js; Go and dnsdata-rs not affected | — | unreleased | — |
 | [UF-034](#uf-034) | White space within the digest of a trust anchor, and line ends within a digest, key or signature given as text, are not read, against RFC 4034. Fixed: read, and an anchor that is not read is named | `dnssec/presentation.ts`, `dnssec/rrsig.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
+| [UF-035](#uf-035) | Letters outside ASCII whose other case is an ASCII letter are read as that letter in NSEC3 hashes and the names of SvcParamKeys. Fixed: malformed | `dnssec/nsec3.ts`, `zone/rr/svcb_rr.ts`, `types/dns_type_table.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
 
 UF status legend:
 
@@ -838,6 +839,20 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 **Problem.** RFC 4034 allows white space within the digest of a DS (§5.3), the key of a DNSKEY (§2.2) and the signature of an RRSIG (§3.2). Go and dnsdata-rs left out a trust anchor with white space in or around its digest, without saying so, and every name was then Bogus (`trust-anchor-mismatch`). dnsdata-js read such an anchor. In records given as text, spaces and tabs were read there, but a line end made the record malformed in all three.
 
 **Fix.** Spaces, tabs, CR and LF are left out of those texts, in records and trust anchors alike, in all three. What is left is read as strictly as before (UF-033), and other characters that Unicode calls white space are refused. The salt and the hash of an NSEC3 may not have white space (RFC 5155 §3.3): there it still ends the field. When no trust anchor matches, `Result.BogusReason` names those whose digest is empty or not hexadecimal. Tests: `dnssec/white_space_test.go`, `verifier/anchor_text_test.go`, with the same cases in every sibling.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+
+---
+
+## UF-035
+
+### Letters outside ASCII were read as ASCII ones
+
+**Source:** Go `dnssec/nsec3.go::base32HexDecode`, `zone/svcb.go::parseSvcParamKey`; dnsdata-js and dnsdata-rs the same; dnsdata-js also `types/dns_type_table.ts::parse_generic_mnemonic`.
+
+**Problem.** The case mapping of Unicode takes some letters outside ASCII to ASCII ones. The hashes of an NSEC3 given as text were read with U+0131 for "I" and U+017F for "S", and in dnsdata-js also with U+00DF for "SS" and ligatures such as U+FB01 for "FI", so that a denial could be Secure there and Indeterminate in Go. The names of SvcParamKeys were read with U+212A for "k", and in Go and dnsdata-rs with U+0130 for "i"; dnsdata-js read `CLASS1` with U+017F for an "S". The signature is checked over the octets that were read, so nothing forged verified, and records read off the wire do not have these letters.
+
+**Fix.** Only the letters of ASCII have two cases there, as in names (RFC 4343). A record with another one is now malformed. Tests: `dnssec/letter_case_test.go`, `zone/svcb_test.go`, with the same cases in every sibling.
 
 **Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
 

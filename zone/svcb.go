@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/shigeya/dnsdata-go/internal/dnsname"
 	"github.com/shigeya/dnsdata-go/wire"
 )
 
@@ -68,7 +69,7 @@ var svcKeyNumericRE = regexp.MustCompile(`^key(\d+)$`)
 // parseSvcParamKey accepts both registered mnemonics ("alpn") and the
 // numeric "keyNNNNN" form for unassigned keys (RFC 9460 §2.1).
 func parseSvcParamKey(s string) (uint16, error) {
-	lower := strings.ToLower(s)
+	lower := dnsname.AsciiLower(s)
 	if k, ok := svcParamKeyMnemonics[lower]; ok {
 		return k, nil
 	}

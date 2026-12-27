@@ -199,6 +199,21 @@ func TestParseSVCB_Malformed(t *testing.T) {
 	}
 }
 
+// The names of the keys are ASCII, in either case. U+212A and U+0130 have
+// a lower case in ASCII (k, i) and are other letters.
+func TestParseSVCB_KeyNamesOnlyFoldASCII(t *testing.T) {
+	for _, v := range []string{"1 . KEY65400=abcd", "1 . IPv4Hint=192.0.2.1"} {
+		if _, err := zone.ParseSVCB(nil, v); err != nil {
+			t.Errorf("ParseSVCB(%q): %v", v, err)
+		}
+	}
+	for _, v := range []string{"1 . \u212aey65400=abcd", "1 . \u0130pv4hint=192.0.2.1", "1 . mandatory=\u0130pv4hint ipv4hint=192.0.2.1"} {
+		if _, err := zone.ParseSVCB(nil, v); !errors.Is(err, zone.ErrPresentationFormat) {
+			t.Errorf("ParseSVCB(%q) err = %v, want ErrPresentationFormat", v, err)
+		}
+	}
+}
+
 func TestHTTPS_SharesSVCBStruct(t *testing.T) {
 	rr := newRR(t, "example.com.", 3600, "IN", "HTTPS", "1 . alpn=h2,h3")
 	h, ok := rr.Handler().(*zone.SVCB)
