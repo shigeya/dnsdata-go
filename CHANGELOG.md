@@ -33,10 +33,18 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 - The keys and signatures of a zone could keep a CPU busy for minutes: key
   tags are not unique, and every signature was checked under every key with
   its tag, again for each step of the walk (UF-027). One `Validate` now makes
-  at most 2,000 signature checks, more than the answers of signed zones need;
+  at most 3,000 signature checks, more than the answers of signed zones need;
   past that the verdict is Bogus, with the new reason code `sig-check-limit`
-  (`CodeSigCheckLimit`). An RRset is checked once, not for each use. An RSA
-  key of more than 4096 bits, the most DNSSEC allows, verifies no signature.
+  (`CodeSigCheckLimit`). A signature over the same RRset under the same keys
+  is checked once, and a check counts once for each 64 KiB of the RRset. An
+  RSA key of more than 4096 bits, the most DNSSEC allows, verifies no
+  signature.
+- The answers of one zone were joined before they were judged (UF-032). With
+  a server that gives an RRset other data or signatures in the next answer,
+  as one that signs when it is asked does, the joined RRset had no valid
+  signature: a type that does not exist at a name was Indeterminate, an alias
+  whose target changes Bogus, and a negative answer had no `NegativeSOA`.
+  Each answer is now judged by itself.
 - A name whose top-level domain does not exist was Indeterminate although the
   root zone, signed with NSEC, denies it. It is SecureNXDomain (UF-028).
 - A query of type DS at a signed delegation was Bogus (`no-rrsig`) with
@@ -61,6 +69,17 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   truncates, the error wraps the new `ErrTruncated` of the package
   (`resolver/doh`, `resolver/dot`, `resolver/auth`). A truncated UDP reply is
   retried over TCP as before.
+- **An answer that lacks some of its proof can get another verdict**
+  (UF-032). A proof is taken from the answer to the query alone; what is
+  missing there is no longer made up for by the answers to the DS queries
+  before it. DNSSEC has every server send the whole proof (RFC 4035 §3.1,
+  RFC 5155 §7.2), but behind a server or a forwarder that leaves out NSEC or
+  NSEC3 records or their RRSIGs, a negative or a wildcard answer that was
+  Secure or Insecure can now be Indeterminate or Bogus. If you see that after
+  the upgrade, ask the zone's own servers or another resolver.
+- A query of type RRSIG, `*` or AXFR for a name that a wildcard CNAME in an
+  Opt-Out span answers is Indeterminate with `CutByLabel` too, where it was
+  Insecure. `CutByLabel` and `CutBySigner` now give the same verdicts.
 
 ## [0.21.0] — 2026-12-26
 
