@@ -127,6 +127,45 @@ func TestSeparateAnswers_LargeRRsetCountsMore(t *testing.T) {
 	}
 }
 
+// An RRset of 64 KiB in the form that is signed counts once, and one of an
+// octet more twice. The signatures that fill the limit are over another
+// RRset.
+func TestSeparateAnswers_LargeRRsetBoundary(t *testing.T) {
+	const (
+		qname    = "m.example.test."
+		overhead = 16 + 2 + 2 + 4 + 2 // name, type, class, TTL, RDLENGTH
+		rest     = 8                  // the checks of the rest of the walk
+	)
+	_, key := seededKey(t, "example.test.", "example-ksk")
+	for _, tc := range []struct{ octets, counts int }{{1 << 16, 1}, {1<<16 + 1, 2}} {
+		h := buildHierarchy(t)
+		rr := record(t, qname, types.TypeTXT, txtOfSize(tc.octets-overhead))
+		sig := signedBy(t, key, "example.test.", rr)
+		for _, added := range []int{maxSigChecks - rest - tc.counts, maxSigChecks - rest - tc.counts + 1} {
+			e := edits{
+				{qname, types.TypeTXT}:          replacing(rr, sig),
+				{"example.test.", types.TypeDS}: withBadSigs(t, types.TypeDS, added),
+			}
+			res := validate(t, hashLimitVerifier(t, h, e, verifier.CutByLabel), qname, types.TypeTXT)
+			if rest+tc.counts+added > maxSigChecks {
+				checkBeyondLimit(t, res)
+			} else if res.Verdict != verifier.VerdictSecure {
+				t.Errorf("%d octets, %d signatures added: Verdict = %v (%s), want Secure", tc.octets, added, res.Verdict, res.ReasonCode)
+			}
+		}
+	}
+}
+
+// txtOfSize returns the value of a TXT record with octets octets of RDATA.
+func txtOfSize(octets int) string {
+	const most = 256 // of one string, with its length
+	var out []string
+	for ; octets > 0; octets -= most {
+		out = append(out, `"`+strings.Repeat("x", min(octets, most)-1)+`"`)
+	}
+	return strings.Join(out, " ")
+}
+
 // The NSEC3s of one answer are not tested again at each step after it: one
 // with a salt of its own in each answer costs a hash of the name asked for
 // and of its ancestors, not of every name below as well.

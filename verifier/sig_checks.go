@@ -23,11 +23,12 @@ import (
 // must not choose the number of checks freely.
 //
 // The answers of signed zones stay below it. A walk makes some 10 checks for
-// a name, and the most when it follows [MaxAliasHops] aliases: some 600 with
+// a name, and the most when it follows [MaxAliasHops] aliases: some 130 with
 // every RRset signed four times (two algorithms, and a key of each being
-// replaced), and 1,292 with names of the most labels, each with an NSEC3 of
-// its own.
-const maxSigChecks = 2000
+// replaced). With names of the most labels, each with an NSEC3 of its own,
+// it is 1,240, or 2,442 with every RRset signed twice, and 2,936 when the
+// server also signs each answer anew.
+const maxSigChecks = 3000
 
 // sigCheckOctets is how much of an RRset, in the form that is signed, counts
 // as one check: each hashes all of it. Few RRsets are larger, but one whose

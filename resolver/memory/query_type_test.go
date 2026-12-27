@@ -5,6 +5,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/shigeya/dnsdata-go/dnssec/signer"
 	"github.com/shigeya/dnsdata-go/resolver"
 	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/verifier"
@@ -58,6 +59,32 @@ func TestQueryType_AliasOwner(t *testing.T) {
 					t.Errorf("%s %s %s %s: %s, %d aliases, want %s, %d", kind.name, m.name, tc.qname,
 						types.RRTypeName(tc.qtype), got, len(res.Aliases), tc.want, tc.aliases)
 				}
+			}
+		}
+	}
+}
+
+// TestQueryType_WildcardCNAMEUnderOptOut: the answer from a wildcard CNAME
+// has the NSEC3 covering the next closer name, not the one matching the
+// closest encloser (RFC 5155 §7.2.6), so a name in an Opt-Out span is found
+// Insecure (§9.2) when the CNAME is verified as an expansion, and is
+// Indeterminate for the types that are not decided from the CNAME. Both cut
+// discoveries give the same Result.
+func TestQueryType_WildcardCNAMEUnderOptOut(t *testing.T) {
+	z := buildDenialZones(t, &signer.NSEC3Options{OptOut: true})
+	const insecure = "insecure opt-out q.wc.test."
+	for qtype, want := range map[uint16]string{
+		types.TypeA: insecure, types.TypeMX: insecure, types.TypeDS: insecure,
+		types.TypeRRSIG: isUnproven, typeANY: isUnproven, typeAXFR: isUnproven,
+	} {
+		for _, qname := range []string{"q.wc.test.", "r.q.wc.test."} {
+			byLabel := z.validate(t, z.auth, verifier.CutByLabel, qname, qtype)
+			bySigner := z.validate(t, z.auth, verifier.CutBySigner, qname, qtype)
+			if got := outcome(byLabel); got != want {
+				t.Errorf("%s %s: %s, want %s", qname, types.RRTypeName(qtype), got, want)
+			}
+			if got, want := withoutEvidence(t, bySigner), withoutEvidence(t, byLabel); got != want {
+				t.Errorf("%s %s: CutBySigner result\n%s\nwant (CutByLabel)\n%s", qname, types.RRTypeName(qtype), got, want)
 			}
 		}
 	}

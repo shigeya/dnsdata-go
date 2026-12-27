@@ -16,7 +16,7 @@ import (
 )
 
 // maxSigChecks is the largest number of signature checks of one validation.
-const maxSigChecks = 2000
+const maxSigChecks = 3000
 
 // sigFieldSignature is the index of the signature in an RRSIG's value.
 const sigFieldSignature = 8
@@ -95,8 +95,10 @@ func TestSigCheckLimit(t *testing.T) {
 			question{"x.wild.example.test.", types.TypeA}, types.TypeA, 10, verifier.VerdictSecure},
 		{"unsigned delegation", byLabel, "www.insecure.test.", types.TypeA,
 			question{"insecure.test.", types.TypeDS}, types.TypeNSEC, 6, verifier.VerdictInsecure},
+		// The second walk from the root does not repeat the checks of the
+		// first.
 		{"after an alias", byLabel, "alias.example.test.", types.TypeA,
-			question{"www.example.test.", types.TypeA}, types.TypeA, 18, verifier.VerdictSecure},
+			question{"www.example.test.", types.TypeA}, types.TypeA, 13, verifier.VerdictSecure},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			h := buildHierarchy(t)
