@@ -25,4 +25,9 @@ var (
 	// ErrUnexpectedContentType is returned when a provider answered
 	// with a Content-Type other than `application/dns-message`.
 	ErrUnexpectedContentType = errors.New("doh: unexpected content type")
+
+	// ErrTruncated is returned when a provider answered with a DNS
+	// message that has the TC flag set (RFC 8484 §10 allows it). Records
+	// may be missing from it, so the next provider is tried.
+	ErrTruncated = errors.New("doh: response truncated")
 )

@@ -23,6 +23,10 @@ var (
 	// query's.
 	ErrIDMismatch = errors.New("dot: response transaction ID mismatch")
 
+	// ErrTruncated reports a reply with the TC flag set. Records may be
+	// missing from it, so the next server is tried.
+	ErrTruncated = errors.New("dot: response truncated")
+
 	// ErrResolverResponse reports a response [Client.Resolve] cannot
 	// parse. A non-zero RCODE is not an error.
 	ErrResolverResponse = errors.New("dot: bad response")

@@ -8,6 +8,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/shigeya/dnsdata-go/resolver/internal/message"
 	"github.com/shigeya/dnsdata-go/resolver/internal/stream"
 	"github.com/shigeya/dnsdata-go/wire"
 )
@@ -162,6 +163,10 @@ func (c *Client) Query(ctx context.Context, qname string, qtype uint16) ([]byte,
 // response bytes. The caller supplies the transaction ID separately
 // so the client can verify the response is a reply to this query
 // (mitigates simple ID-spoofing within the wire transport).
+//
+// The response never has the TC flag set: a truncated UDP reply is
+// retried on TCP, and a server whose TCP reply is truncated too has
+// failed ([ErrTruncated]), so the next one is tried.
 func (c *Client) QueryRaw(ctx context.Context, queryID uint16, query []byte) ([]byte, error) {
 	if len(c.servers) == 0 {
 		return nil, ErrNoServers
@@ -235,6 +240,9 @@ func (c *Client) queryTCP(ctx context.Context, addr string, queryID uint16, quer
 	}
 	if err := validateResponse(resp, queryID); err != nil {
 		return nil, err
+	}
+	if message.IsTruncated(resp) {
+		return nil, fmt.Errorf("%w: %w: tcp %s", ErrAuth, ErrTruncated, addr)
 	}
 	return resp, nil
 }

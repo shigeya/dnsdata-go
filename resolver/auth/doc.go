@@ -15,7 +15,8 @@
 //     another ID are skipped. The caller's context deadline bounds the
 //     whole query, retransmissions and failover included.
 //   - If the response has the TC (truncation) flag set, the same query
-//     is replayed once on TCP per RFC 1035 §4.2.1.
+//     is replayed once on TCP per RFC 1035 §4.2.1. A TCP response with
+//     the flag is a failure of that server ([ErrTruncated]).
 //   - TCP frames are prefixed with a 2-byte big-endian length per
 //     RFC 1035 §4.2.2.
 //

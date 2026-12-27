@@ -110,7 +110,8 @@ func (c *Client) Query(ctx context.Context, qname string, qtype uint16) ([]byte,
 
 // QueryRaw sends a prebuilt query whose transaction ID is queryID and
 // returns the response bytes. Servers are tried in order; when all
-// fail, the error joins [ErrAllServersFailed] and the first failure.
+// fail, the error joins [ErrAllServersFailed] and the first failure. A
+// reply with the TC flag set is a failure ([ErrTruncated]).
 func (c *Client) QueryRaw(ctx context.Context, queryID uint16, query []byte) ([]byte, error) {
 	if len(c.servers) == 0 {
 		return nil, ErrNoServers
@@ -163,6 +164,9 @@ func (c *Client) queryOne(ctx context.Context, addr string, queryID uint16, quer
 	}
 	if err := checkReply(resp, queryID); err != nil {
 		return nil, err
+	}
+	if message.IsTruncated(resp) {
+		return nil, fmt.Errorf("%w: %w: %s", ErrDoT, ErrTruncated, addr)
 	}
 	return resp, nil
 }

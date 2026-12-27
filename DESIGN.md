@@ -93,6 +93,7 @@ dnsdata-go, dnsdata-js) must be updated together.
 10. `Result` can be marshaled directly with `encoding/json`
 11. `Verdict.String()` returns one of `"secure"` / `"secure-nodata"` / `"secure-nxdomain"` / `"insecure"` / `"bogus"` / `"indeterminate"` (the four pre-v0.2 strings are unchanged so consumers that only know those still work; consumers wanting fine-grained negative results route on the dash-separated new ones)
 12. Errors are sentinels usable with `errors.Is`. `Validate` returns an error only when it cannot classify the query (`ErrConfig`, `ErrInvalidQName`, `ErrResolver`, `ErrChainTimeout`, `ErrVerifier`); a Bogus or Insecure verdict is a result, not an error. Such a result carries a machine-readable `Result.ReasonCode` (`no-ds`, `opt-out`, `ds-unsupported`, `ds-mismatch`, `no-dnskey`, `trust-anchor-mismatch`, `sig-expired`, `sig-invalid`, `unsupported-algorithm`, ...), and `Result.Err()` returns an error wrapping the matching sentinel (`ErrNoDS`, `ErrDSMismatch`, `ErrNoDNSKEY`, `ErrTrustAnchorMismatch`, `ErrSigExpired`, `ErrSigInvalid`, `ErrUnsupportedAlgo`, ...; a Bogus result also wraps `ErrBogus`)
+12a. A DNS response with the TC bit set gives no verdict, whatever it carries, and is not cached: the DoH, DoT and auth clients take it as a failure of that server and try the next (the auth client first retries a truncated UDP reply over TCP), and when no server answers in full `Validate` returns `ErrResolver` (UF-024)
 
 ### SHOULD
 

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net"
 	"time"
+
+	"github.com/shigeya/dnsdata-go/resolver/internal/message"
 )
 
 // queryUDP sends query over UDP to one server, retransmitting it up to
@@ -35,7 +37,7 @@ func (c *Client) queryUDP(ctx context.Context, addr string, queryID uint16, quer
 		}
 		resp, err := c.udpAttempt(ctx, conn, buf, queryID, query, stray)
 		if err == nil {
-			if isTruncated(resp) {
+			if message.IsTruncated(resp) {
 				return nil, ErrUDPTruncated
 			}
 			return resp, nil
@@ -132,9 +134,4 @@ func contextDone(ctx context.Context) error {
 func isTimeout(err error) bool {
 	var ne net.Error
 	return errors.As(err, &ne) && ne.Timeout()
-}
-
-// isTruncated reports whether the TC flag of the DNS header is set.
-func isTruncated(resp []byte) bool {
-	return len(resp) >= 4 && resp[2]&0x02 != 0
 }

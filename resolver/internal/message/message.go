@@ -3,10 +3,21 @@
 package message
 
 import (
+	"errors"
+
 	"github.com/shigeya/dnsdata-go/resolver"
 	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
 )
+
+// ErrTruncated reports a response with the TC flag set.
+var ErrTruncated = errors.New("response truncated (TC flag set)")
+
+// IsTruncated reports whether the TC flag of the DNS header of raw is
+// set.
+func IsTruncated(raw []byte) bool {
+	return len(raw) >= 4 && raw[2]&0x02 != 0
+}
 
 // ToResponse parses raw and returns its answer and authority records
 // as presentation-form [zone.ResourceRecord] values, with the AD bit
@@ -14,7 +25,14 @@ import (
 // NSEC3 proofs a verifier needs (RFC 4035 §3.1.3); the additional
 // section (glue, EDNS OPT) is ignored. Errors come from parsing the
 // message or a record; callers wrap them with their own sentinel.
+//
+// A response with the TC flag set is [ErrTruncated] whatever it
+// carries: records may be missing from it, and a verifier cannot tell a
+// missing signature or proof from one that does not exist (RFC 2181 §9).
 func ToResponse(raw []byte) (resolver.Response, error) {
+	if IsTruncated(raw) {
+		return resolver.Response{}, ErrTruncated
+	}
 	msg, err := wire.ParseMessage(raw)
 	if err != nil {
 		return resolver.Response{}, err

@@ -74,6 +74,7 @@ work shows as v0.4.0.
 | [UF-021](#uf-021) | The keys the verifier uses are not always the keys it verified: a DNSKEY under another spelling of the zone's name, an unverified DS in the parent, a second DNSKEY answer | `zone/dns_zone.ts`, `verifier/chain.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | v0.21.0 | v0.21.0 | v0.21.0 |
 | [UF-022](#uf-022) | NSEC, NSEC3 and RRSIG records are accepted in denial and wildcard proofs where they prove nothing | `verifier/negative.ts`, `verifier/leaf_negative.ts`, `verifier/wildcard.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | v0.21.0 | v0.21.0 | v0.21.0 |
 | [UF-023](#uf-023) | For a record given as text, the verifier uses or returns more than the octets its signature covers: RRSIG dates (in dnsdata-js every number) wider than their field, extra text after an alias target or a value, the TTL received | `dnssec/rrsig.ts`, `verifier/alias.ts`, `verifier/answer.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | v0.21.0 | v0.21.0 | v0.21.0 |
+| [UF-024](#uf-024) | A response with the TC flag set, which may lack records, is used as if it were complete by every path but UDP: an answer cut short is Bogus or Indeterminate, and stays in the cache. Fixed: it is an error, and the next server is tried | `resolver/message.ts`, `resolver/{doh,dot,auth}/client.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
 
 UF status legend:
 
@@ -657,6 +658,24 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 **Problem.** A record in presentation form can hold more than the RDATA it encodes to. RRSIG dates outside 32 bits were compared as written and signed as cut (in dnsdata-js the same held for every number of a record); the target of an alias and `AnswerRecord.Value` were read from the text; and the TTL was the one received, not bounded by the signed one (RFC 4035 §5.3.3). Except for the TTL this needs a resolver or cache that passes text.
 
 **Fix.** `parseDatetime` rejects dates out of range, and `verifier/signed.go` derives the target, the value, the names and the TTL from the verified data. Tests: `resolver/memory/answer_signed_test.go`.
+
+---
+
+## UF-024
+
+### A truncated response was used as if it were complete
+
+**TS source:** `packages/core/src/resolver/message.ts`, `resolver/{doh,dot,auth}/client.ts`. Go: `resolver/internal/message`, `resolver/{doh,dot,auth}`; dnsdata-rs: `dnsdata/src/resolver/message.rs`, `dnsdata-net`, `dnsdata-wasm`.
+
+**Problem.** Only the UDP path of the auth client looked at the TC flag. A response with the flag over DoH (RFC 8484 §10 allows it), DoT or TCP, or from a resolver written in JavaScript in dnsdata-wasm, was read as a complete one. The verifier cannot tell a record that was cut off from one that does not exist, so a DNSKEY answer without its keys, or an answer without its RRSIG, was Bogus, and a missing denial proof Indeterminate or Bogus, also below an insecure delegation. The DoH client did not ask the next provider, and with a cache the truncated answer stayed in it. No such response was found to make a verdict Secure or Insecure that should not be: every record is still verified.
+
+**Fix.** `ToResponse` returns an error for a response with the flag, whatever it carries (RFC 2181 §9), so `Validate` returns `ErrResolver` and nothing is cached. The DoH, DoT and TCP clients take such a response as a failure of that server (`ErrTruncated`) and try the next one; a truncated UDP reply is first retried over TCP, as before. `Query` and `QueryRaw` therefore no longer return a response with the flag set. Tests: `resolver/internal/message/message_test.go`, `resolver/{doh,dot,auth}/truncated_test.go`.
+
+**dnsdata-js:** the same, with `DoHTruncatedError`, `DoTTruncatedError` and `AuthTruncatedError`. Tests in `tests/resolver/{doh/resolve,dot/client,auth/resolver_auth}.spec.ts`.
+
+**dnsdata-rs:** the same, with `is_truncated()` on the errors of `dnsdata-net`; in dnsdata-wasm `dohResolver` tries the next provider (`DoHTruncatedError`), and a JavaScript resolver's truncated message is a `VerifierResolverError`.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
 
 ---
 

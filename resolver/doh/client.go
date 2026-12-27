@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/shigeya/dnsdata-go/resolver/internal/message"
 	"github.com/shigeya/dnsdata-go/wire"
 )
 
@@ -119,10 +120,12 @@ func (c *Client) Query(ctx context.Context, qname string, qtype uint16) ([]byte,
 // response bytes from the first provider that succeeds.
 //
 // Failover policy: the providers are tried in registration order.
-// Network errors and non-2xx responses are treated as failover
-// triggers; a 2xx response with the right Content-Type is returned
-// immediately even when the embedded DNS RCODE is non-zero (that is a
-// DNS-level error, not a transport-level one).
+// Network errors, non-2xx responses and DNS messages with the TC flag
+// set ([ErrTruncated]: records may be missing, and another provider may
+// have them all) are treated as failover triggers; any other 2xx
+// response with the right Content-Type is returned immediately even
+// when the embedded DNS RCODE is non-zero (that is a DNS-level error,
+// not a transport-level one).
 func (c *Client) QueryRaw(ctx context.Context, query []byte) ([]byte, error) {
 	if len(c.providers) == 0 {
 		return nil, ErrNoProviders
@@ -186,6 +189,9 @@ func (c *Client) sendOne(ctx context.Context, url string, query []byte) ([]byte,
 	body, err := io.ReadAll(io.LimitReader(resp.Body, 64*1024))
 	if err != nil {
 		return nil, exchangeErr(ctx, "read body", err)
+	}
+	if message.IsTruncated(body) {
+		return nil, fmt.Errorf("%w: %s", ErrTruncated, url)
 	}
 	return body, nil
 }
