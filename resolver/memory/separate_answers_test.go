@@ -3,6 +3,7 @@ package memory_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -279,6 +280,63 @@ func TestSeparateAnswers_ChangingSOA(t *testing.T) {
 		res := validate(t, hashLimitVerifier(t, h, e, m.mode), qname, types.TypeMX)
 		if res.Verdict != verifier.VerdictSecureNoData || res.NegativeSOA == nil {
 			t.Errorf("%s: Verdict = %v (%s), SOA %v, want SecureNoData with one", m.name, res.Verdict, res.ReasonCode, res.NegativeSOA)
+		}
+	}
+}
+
+// The outcome of a check is kept for the RRset it was made of. The alias is in
+// the zone of its target, so its answers are asked for twice; the second time
+// the RRSIGs that verified come with another RRset.
+func TestSeparateAnswers_RRSIGWithAnotherRRset(t *testing.T) {
+	const zoneName = "example.test."
+	type edit = func([]*zone.ResourceRecord, int) []*zone.ResourceRecord
+	h := buildHierarchy(t)
+	key, _ := seededKey(t, zoneName, "added-key")
+	ds := record(t, zoneName, types.TypeDS, "1 13 2 "+strings.Repeat("ab", 32))
+	inClassCH := func(records []*zone.ResourceRecord, _ int) []*zone.ResourceRecord {
+		out := make([]*zone.ResourceRecord, len(records))
+		for i, rr := range records {
+			out[i] = &zone.ResourceRecord{Label: rr.Label, TTL: rr.TTL, Class: 3, Type: rr.Type, Value: rr.Value}
+		}
+		return out
+	}
+	withoutLastKey := func(records []*zone.ResourceRecord, _ int) []*zone.ResourceRecord {
+		keys := ofType(records, types.TypeDNSKEY)
+		return slices.DeleteFunc(slices.Clone(records), func(rr *zone.ResourceRecord) bool { return rr == keys[len(keys)-1] })
+	}
+	reversed := func(records []*zone.ResourceRecord, _ int) []*zone.ResourceRecord {
+		out := slices.Clone(records)
+		slices.Reverse(out)
+		return out
+	}
+	twice := func(records []*zone.ResourceRecord, _ int) []*zone.ResourceRecord { return joined(records, records) }
+	for _, tc := range []struct {
+		name   string
+		rrtype uint16
+		edit   edit
+		want   verifier.Verdict
+	}{
+		{"a DNSKEY added", types.TypeDNSKEY, adding(key), verifier.VerdictBogus},
+		{"a DNSKEY left out", types.TypeDNSKEY, withoutLastKey, verifier.VerdictBogus},
+		{"the DNSKEYs in another class", types.TypeDNSKEY, inClassCH, verifier.VerdictBogus},
+		{"a DS added", types.TypeDS, adding(ds), verifier.VerdictBogus},
+		{"the DS in another class", types.TypeDS, inClassCH, verifier.VerdictBogus},
+		// The same RRsets.
+		{"the DNSKEYs in another order", types.TypeDNSKEY, reversed, verifier.VerdictSecure},
+		{"the DNSKEYs twice", types.TypeDNSKEY, twice, verifier.VerdictSecure},
+		{"the DS twice", types.TypeDS, twice, verifier.VerdictSecure},
+	} {
+		changed := false
+		e := edits{{zoneName, tc.rrtype}: func(records []*zone.ResourceRecord, asked int) []*zone.ResourceRecord {
+			if asked == 0 {
+				return records
+			}
+			changed = true
+			return tc.edit(records, asked)
+		}}
+		res := validate(t, hashLimitVerifier(t, h, e, verifier.CutByLabel), "alias.example.test.", types.TypeA)
+		if res.Verdict != tc.want || !changed {
+			t.Errorf("%s: Verdict = %v (%s), asked again %v, want %v", tc.name, res.Verdict, res.ReasonCode, changed, tc.want)
 		}
 	}
 }

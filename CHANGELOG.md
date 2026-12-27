@@ -84,8 +84,8 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   NSEC3 records or their RRSIGs, a negative or a wildcard answer that was
   Secure or Insecure can now be Indeterminate or Bogus. If you see that after
   the upgrade, ask the zone's own servers or another resolver.
-- A query of type RRSIG, `*` or AXFR for a name that a wildcard CNAME in an
-  Opt-Out span answers is Indeterminate with `CutByLabel` too, where it was
+- A query that does not follow a CNAME, such as one of type RRSIG, `*` or
+  AXFR, for a name that a wildcard CNAME in an Opt-Out span answers is Indeterminate with `CutByLabel` too, where it was
   Insecure. `CutByLabel` and `CutBySigner` now give the same verdicts.
 
 ## [0.21.0] — 2026-12-26
