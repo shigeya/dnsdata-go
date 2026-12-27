@@ -74,7 +74,7 @@ func (v *Verifier) tryCNAME(currentZone *dnssec.Zone, currentName, qname string,
 		From:     qname,
 		Target:   target,
 		Zone:     currentName,
-		TTL:      v.signedTTL(minTTL(rrset), verifiedSigs(currentZone, currentName, qname, types.TypeCNAME)),
+		TTL:      v.signedTTL(minTTL(rrset), result.work.sigs.verified(currentZone, currentName, qname, types.TypeCNAME)),
 		Wildcard: wc,
 	}
 	return alias, &hopOutcome{Verdict: VerdictSecure, Alias: alias}, nil
@@ -126,7 +126,7 @@ func (v *Verifier) tryDNAME(currentZone *dnssec.Zone, currentName, qname string,
 			From:     anc,
 			Target:   synth,
 			Zone:     currentName,
-			TTL:      v.signedTTL(minTTL(rrset), verifiedSigs(currentZone, currentName, anc, types.TypeDNAME)),
+			TTL:      v.signedTTL(minTTL(rrset), result.work.sigs.verified(currentZone, currentName, anc, types.TypeDNAME)),
 			Wildcard: wc,
 		}
 		return alias, &hopOutcome{Verdict: VerdictSecure, Alias: alias}, nil

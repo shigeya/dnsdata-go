@@ -2,6 +2,7 @@ package verifier_test
 
 import (
 	"crypto/rand"
+	"crypto/sha1"
 	"crypto/sha256"
 	"encoding/base64"
 	"encoding/hex"
@@ -40,6 +41,17 @@ func dsValue(t *testing.T, key *dnssec.DNSKey, algorithm, digestType uint8) stri
 	}
 	sum := sha256.Sum256(data)
 	return joinSpace(decUint(key.KeyTag), decUint(algorithm), decUint(digestType), hex.EncodeToString(sum[:]))
+}
+
+// dsSHA1 renders the SHA-1 DS for key.
+func dsSHA1(t *testing.T, key *dnssec.DNSKey) string {
+	t.Helper()
+	data, err := key.DSDigestData()
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha1.Sum(data)
+	return joinSpace(decUint(key.KeyTag), decUint(key.Algorithm), "1", hex.EncodeToString(sum[:]))
 }
 
 // addEd448Key adds a KSK of the unimplemented Ed448 algorithm to the
@@ -117,6 +129,25 @@ var dsSupportCases = []dsSupportCase{
 			dsValue(t, c.key, c.key.Algorithm, unknownDigestType),
 			dsValue(t, c.key, c.key.Algorithm, digestTypeSHA256),
 		}
+	}, verifier.VerdictSecure, ""},
+
+	{"SHA-1 only", func(t *testing.T, _ *reasonFixture, c *signedZone) []string {
+		return []string{dsSHA1(t, c.key)}
+	}, verifier.VerdictSecure, ""},
+
+	{"SHA-1 and SHA-256", func(t *testing.T, _ *reasonFixture, c *signedZone) []string {
+		return []string{dsSHA1(t, c.key), dsValue(t, c.key, c.key.Algorithm, digestTypeSHA256)}
+	}, verifier.VerdictSecure, ""},
+
+	// RFC 4509 §3: the SHA-1 one is ignored where a SHA-256 one is there.
+	{"SHA-1 beside a SHA-256 matching no key", func(t *testing.T, f *reasonFixture, c *signedZone) []string {
+		other := newSignedZone(t, "other.com.", f.inception, f.expire)
+		return []string{dsSHA1(t, c.key), dsValue(t, other.key, other.key.Algorithm, digestTypeSHA256)}
+	}, verifier.VerdictBogus, verifier.CodeDSMismatch},
+
+	// A SHA-256 one that cannot be used does not take the SHA-1 one away.
+	{"SHA-1 beside a SHA-256 of an unknown algorithm", func(t *testing.T, _ *reasonFixture, c *signedZone) []string {
+		return []string{dsValue(t, c.key, unknownDSAlgorithm, digestTypeSHA256), dsSHA1(t, c.key)}
 	}, verifier.VerdictSecure, ""},
 
 	{"usable DS matching no key beside an unknown one", func(t *testing.T, f *reasonFixture, c *signedZone) []string {

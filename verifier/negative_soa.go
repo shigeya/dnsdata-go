@@ -18,7 +18,7 @@ const soaMinimumOctets = 4
 // returns nil when there is no SOA, its RDATA does not parse, or no
 // RRSIG over it verifies: the SOA is not part of the denial proof
 // (RFC 4035 §5.4), so its absence leaves the verdict as it is.
-func (v *Verifier) negativeSOA(z *dnssec.Zone, zoneName string) *NegativeSOA {
+func (v *Verifier) negativeSOA(z *dnssec.Zone, zoneName string, w *work) *NegativeSOA {
 	rrset := z.FindRRSet(zoneName, types.TypeSOA)
 	if len(rrset) == 0 {
 		return nil
@@ -27,11 +27,11 @@ func (v *Verifier) negativeSOA(z *dnssec.Zone, zoneName string) *NegativeSOA {
 	if err != nil || len(rdata) < soaMinimumOctets {
 		return nil
 	}
-	if !verifiesIn(z, zoneName, zoneName, types.TypeSOA) {
+	if !w.sigs.verifiesIn(z, zoneName, zoneName, types.TypeSOA) {
 		return nil
 	}
 	minimum := binary.BigEndian.Uint32(rdata[len(rdata)-soaMinimumOctets:])
-	ttl := v.signedTTL(minTTL(rrset), verifiedSigs(z, zoneName, zoneName, types.TypeSOA))
+	ttl := v.signedTTL(minTTL(rrset), w.sigs.verified(z, zoneName, zoneName, types.TypeSOA))
 	return &NegativeSOA{
 		Zone:        zoneName,
 		TTL:         ttl,

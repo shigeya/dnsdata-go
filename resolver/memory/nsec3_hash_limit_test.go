@@ -12,7 +12,7 @@ import (
 )
 
 // maxHashes is the largest number of NSEC3 hashes one validation computes.
-const maxHashes = 1500
+const maxHashes = 3000
 
 // unsignedNSEC3s returns n NSEC3 records of zone without RRSIGs, each with
 // a salt of its own, so that every name tested against them costs n hashes.
@@ -140,9 +140,15 @@ func longestName(branch string) string {
 
 // Aliases up to the limit of hops, each at a name of the most labels and
 // none sharing an ancestor below the apex, are the most a signed zone can
-// ask for: the hashes stay within the limit.
+// ask for: the hashes and the signature checks stay within their limits.
 func TestNSEC3HashLimit_LongestNamesAndAliases(t *testing.T) {
-	h := buildHierarchyWith(t, &signer.NSEC3Options{})
+	t.Run("NSEC3", func(t *testing.T) { checkLongestNamesAndAliases(t, &signer.NSEC3Options{}) })
+	t.Run("NSEC", func(t *testing.T) { checkLongestNamesAndAliases(t, nil) })
+}
+
+func checkLongestNamesAndAliases(t *testing.T, nsec3 *signer.NSEC3Options) {
+	t.Helper()
+	h := buildHierarchyWith(t, nsec3)
 	var text strings.Builder
 	text.WriteString(leafText)
 	branches := strings.Split("bcdefghijkl", "")
@@ -150,7 +156,7 @@ func TestNSEC3HashLimit_LongestNamesAndAliases(t *testing.T) {
 		fmt.Fprintf(&text, "%s CNAME %s\n", longestName(branches[i]), longestName(branches[i+1]))
 	}
 	leaf := signWith(t, readZone(t, text.String()), "example.test.", h.leafKeys,
-		signer.Options{Inception: inception, Expiration: expiration, NSEC3: &signer.NSEC3Options{}})
+		signer.Options{Inception: inception, Expiration: expiration, NSEC3: nsec3})
 	res := validate(t, newVerifier(t, h, newAuthority(t, h, leaf), now), longestName(branches[0]), types.TypeA)
 	if res.Verdict != verifier.VerdictSecureNXDomain || len(res.Aliases) != verifier.MaxAliasHops {
 		t.Errorf("Verdict = %v (%s) after %d aliases, want SecureNXDomain after %d",

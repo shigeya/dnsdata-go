@@ -168,9 +168,16 @@ func TestDenialProof_HonestAnswers(t *testing.T) {
 		{"child.test.", types.TypeA, isSecure, isSecure, isSecure, ""},
 		{"child.test.", types.TypeNS, isSecure, isSecure, isSecure, ""},
 		{"child.test.", types.TypeMX, isNoData, isNoData, isNoData, ""},
-		// Known limit: the label walk has gone on into the child when it asks
-		// for the DS as the answer, and finds it signed by the parent.
-		{"child.test.", types.TypeDS, "bogus no-rrsig child.test.", "bogus no-rrsig child.test.", "bogus no-rrsig child.test.", isSecure},
+		// The DS is data of the parent (RFC 4035 §2.4).
+		{"child.test.", types.TypeDS, isSecure, isSecure, isSecure, ""},
+		{"s.deep.test.", types.TypeDS, isSecure, isSecure, isSecure, ""},
+		{"test.", types.TypeDS, isSecure, isSecure, isSecure, ""},
+		// An RRSIG is not signed itself (RFC 4035 §2.2).
+		{"www.test.", types.TypeRRSIG, isUnproven, isUnproven, isUnproven, ""},
+		{"child.test.", types.TypeRRSIG, isUnproven, isUnproven, isUnproven, ""},
+		{"www.child.test.", types.TypeRRSIG, isUnproven, isUnproven, isUnproven, ""},
+		{".", types.TypeRRSIG, isUnproven, isUnproven, isUnproven, ""},
+		{"nope.test.", types.TypeRRSIG, isNXDomain, isNXDomain, optOut + "nope.test.", ""},
 		{"www.child.test.", types.TypeA, isSecure, isSecure, isSecure, ""},
 		{"www.child.test.", types.TypeMX, isNoData, isNoData, isNoData, ""},
 		{"nope.child.test.", types.TypeA, isNXDomain, isNXDomain, optOut + "nope.child.test.", ""},
@@ -184,15 +191,16 @@ func TestDenialProof_HonestAnswers(t *testing.T) {
 		{"v.vent.test.", types.TypeA, noDS + "v.vent.test.", noDS + "v.vent.test.", optOut + "vent.test.", ""},
 		{"a.u.w.test.", types.TypeA, noDS + "u.w.test.", noDS + "u.w.test.", optOut + "u.w.test.", ""},
 		{"a.sub.child.test.", types.TypeA, noDS + "sub.child.test.", noDS + "sub.child.test.", optOut + "sub.child.test.", ""},
-		// The root and the names below it. With NSEC, a name whose closest
-		// encloser is the root is not proven absent.
+		// The root and the names below it, whose closest encloser it may be.
 		{".", types.TypeNS, isSecure, isSecure, isSecure, ""},
 		{".", types.TypeMX, isNoData, isNoData, isNoData, ""},
 		{".", types.TypeDS, isNoData, isNoData, isNoData, ""},
 		{"test.", types.TypeSOA, isSecure, isSecure, isSecure, ""},
 		{"test.", types.TypeMX, isNoData, isNoData, isNoData, ""},
-		{"nope.", types.TypeA, isUnproven, isNXDomain, optOut + "nope.", ""},
-		{"a.nope.", types.TypeA, isUnproven, isNXDomain, optOut + "nope.", ""},
+		{"nope.", types.TypeA, isNXDomain, isNXDomain, optOut + "nope.", ""},
+		{"a.nope.", types.TypeA, isNXDomain, isNXDomain, optOut + "nope.", ""},
+		{"zz.", types.TypeA, isNXDomain, isNXDomain, optOut + "zz.", ""},
+		{"nope.", types.TypeDS, isNXDomain, isNXDomain, optOut + "nope.", ""},
 		{"unsigned.", types.TypeA, noDS + "unsigned.", noDS + "unsigned.", optOut + "unsigned.", ""},
 		{"www.unsigned.", types.TypeA, noDS + "unsigned.", noDS + "unsigned.", optOut + "unsigned.", ""},
 	}

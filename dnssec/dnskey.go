@@ -217,10 +217,16 @@ func (k *DNSKey) SetPrivateKey(priv crypto.PrivateKey) {
 	k.privateKey = priv
 }
 
+// maxRSAModulusBits is the largest RSA modulus in DNSSEC (RFC 3110 §2,
+// RFC 5702 §2). A signature under a larger key is not checked: it would take
+// up to seconds.
+const maxRSAModulusBits = 4096
+
 // Verify checks whether signature is a valid DNSSEC signature over data
 // for this key's algorithm. Returns (true, nil) for a valid signature,
-// (false, nil) for an invalid one, and (false, err) when verification
-// could not be attempted (unsupported algorithm, malformed key, …).
+// (false, nil) for an invalid one or an RSA key of more than 4096 bits, and
+// (false, err) when verification could not be attempted (unsupported
+// algorithm, malformed key, …).
 func (k *DNSKey) Verify(data, signature []byte) (bool, error) {
 	pub, err := k.PublicKey()
 	if err != nil {
@@ -248,6 +254,9 @@ func (k *DNSKey) Verify(data, signature []byte) (bool, error) {
 		hc, h, err := rsaHash(k.Algorithm)
 		if err != nil {
 			return false, err
+		}
+		if pub.(*rsa.PublicKey).N.BitLen() > maxRSAModulusBits {
+			return false, nil
 		}
 		h.Write(data)
 		digest := h.Sum(nil)

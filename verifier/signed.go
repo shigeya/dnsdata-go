@@ -63,20 +63,8 @@ func spelledAs(signed, received string) string {
 	return signed
 }
 
-// verifiedSigs returns the RRSIGs over the (owner, rrtype) RRset of z, the
-// zone named zoneName, that zoneName made and that verify.
-func verifiedSigs(z *dnssec.Zone, zoneName, owner string, rrtype uint16) []*dnssec.RRSig {
-	var out []*dnssec.RRSig
-	for _, sig := range z.FindRRSIGs(owner, rrtype, zoneName) {
-		if ok, err := z.VerifyRRSIG(owner, rrtype, sig, dnssec.KeyModeNone); err == nil && ok {
-			out = append(out, sig)
-		}
-	}
-	return out
-}
-
 // signedTTL returns ttl, as received, or the longest time one of sigs, the
-// [verifiedSigs] of the record, lets it be used if that is shorter: its
+// verified ones over the record, lets it be used if that is shorter: its
 // original TTL, and no longer than until it expires (RFC 4035 §5.3.3).
 func (v *Verifier) signedTTL(ttl uint32, sigs []*dnssec.RRSig) uint32 {
 	now := time.Now()

@@ -76,7 +76,12 @@ work shows as v0.4.0.
 | [UF-023](#uf-023) | For a record given as text, the verifier uses or returns more than the octets its signature covers: RRSIG dates (in dnsdata-js every number) wider than their field, extra text after an alias target or a value, the TTL received | `dnssec/rrsig.ts`, `verifier/alias.ts`, `verifier/answer.ts` | security | fixed in Go, dnsdata-js and dnsdata-rs | v0.21.0 | v0.21.0 | v0.21.0 |
 | [UF-024](#uf-024) | A response with the TC flag set, which may lack records, is used as if it were complete by every path but UDP: an answer cut short is Bogus or Indeterminate, and stays in the cache. Fixed: it is an error, and the next server is tried | `resolver/message.ts`, `resolver/{doh,dot,auth}/client.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
 | [UF-025](#uf-025) | A DNSKEY without the Zone Key flag, or with a protocol other than 3, verifies signatures | `dnssec/dnssec_zone.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
-| [UF-026](#uf-026) | NSEC3 hashing is not limited, so one response can cost seconds or more. Fixed: an NSEC3 with more than 50 iterations is not used in a proof, and one validation computes at most 1,500 hashes | `verifier/negative.ts`, `verifier/nsec3_hashes.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
+| [UF-026](#uf-026) | NSEC3 hashing is not limited, so one response can cost seconds or more. Fixed: an NSEC3 with more than 50 iterations is not used in a proof, and one validation computes at most 3,000 hashes | `verifier/negative.ts`, `verifier/nsec3_hashes.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
+| [UF-027](#uf-027) | Signature checks are not limited: each RRSIG is checked under every DNSKEY with its key tag, again at each step. Fixed: one validation makes at most 2,000 checks, and past that is Bogus (`sig-check-limit`); an RSA key above 4096 bits is not used | `verifier/sig_checks.ts`, `dnssec/dnskey.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
+| [UF-028](#uf-028) | With NSEC, the root is never found to be the closest encloser, so the denial of a top-level domain is Indeterminate | `verifier/leaf_negative.ts::closest_encloser_nsec` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
+| [UF-029](#uf-029) | A query of type DS at a signed delegation is Bogus with the label walk, which has gone on into the child. Fixed: Secure | `verifier/chain.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
+| [UF-030](#uf-030) | A query of type RRSIG answered with RRSIGs is Bogus, though they are never signed. Fixed: Indeterminate | `verifier/chain.ts::resolve_leaf` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
+| [UF-031](#uf-031) | A DS with a SHA-1 digest is used next to one with a SHA-256 digest (RFC 4509 §3) | `verifier/chain.ts::match_ksk_with_ds` | bug | fixed in Go, dnsdata-js and dnsdata-rs | unreleased | unreleased | unreleased |
 
 UF status legend:
 
@@ -707,11 +712,85 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 
 **Problem.** A denial proof hashed each ancestor of the name with the parameters of each NSEC3 in the response, before a signature was checked, and did so again for every name of the walk. The Iterations field goes up to 65,535, and nothing limited the number of hashes. A response with many such records could keep a CPU busy for seconds or more, whether or not it was signed.
 
-**Fix, the number of hashes.** One validation computes at most 1,500 hashes, each (name, iterations, salt) once. The answers of signed zones need fewer: the NSEC3s of a zone share one set of parameters, so what is hashed is the query name, its ancestors and a wildcard, at most 129 names, at each of the 11 names of the longest alias chain followed, 1,419 in all. (PowerDNS Recursor limits the same number, to 600 for a query.) Past the limit no NSEC3 is used in a proof, those already hashed included. A name is tested against all the NSEC3s at hand or against none, so the count and the verdict do not depend on the order of the records. The records are looked up by owner hash, not compared one by one with each ancestor. Tests: `resolver/memory/nsec3_hash_limit_test.go`, with the same counts in every sibling.
+**Fix, the number of hashes.** One validation computes at most 3,000 hashes, each (name, iterations, salt) once. The answers of signed zones need fewer: the NSEC3s of a zone share one set of parameters, so what is hashed is the query name, its ancestors and a wildcard, at most 129 names, at each of the 11 names of the longest alias chain followed, 1,419 in all, or twice that while a zone replaces its parameters and has both sets. (PowerDNS Recursor limits the same number, to 600 for a query.) Past the limit no NSEC3 is used in a proof, those already hashed included. A name is tested against all the NSEC3s at hand or against none, so the count and the verdict do not depend on the order of the records. The records are looked up by owner hash, not compared one by one with each ancestor. Tests: `resolver/memory/nsec3_hash_limit_test.go`, with the same counts in every sibling.
 
 **Fix, the iterations.** An NSEC3 with more than 50 iterations is left out of the candidates of every proof, unhashed. RFC 9276 §3.2 lets a validator ignore a response with iterations above its limit; other validators use limits of 50 to 150. Such a record then proves nothing: a denial or a wildcard answer that needs it is Indeterminate or Bogus, and a delegation it would prove to be unsigned is not Insecure. Treating the zone as Insecure, which RFC 9276 also allows, would let an attacker on the path use such a record to pass off unsigned data. Tests: `resolver/memory/nsec3_iterations_test.go`.
 
 **dnsdata-js, dnsdata-rs:** the same. Tests in `tests/resolver/memory/hierarchy.spec.ts` and `nsec3_hash_limit.spec.ts`, and in `tests/resolver_memory_signed.rs` and `resolver_memory_signed/nsec3_hash_limit.rs`.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+
+---
+
+## UF-027
+
+### Signature checks were not limited
+
+**TS source:** `packages/core/src/verifier/sig_checks.ts`, `packages/core/src/dnssec/dnskey.ts::verify`. Go: `verifier/sig_checks.go`, `dnssec/dnskey.go::Verify`; dnsdata-rs: `dnsdata/src/verifier/sig_checks.rs`, `dnsdata/src/dnssec/crypto.rs`.
+
+**Problem.** Key tags are not unique (RFC 4034 §8), so each RRSIG was checked under every DNSKEY with its tag and algorithm, and every RRSIG of an RRset was checked, once for each use of the RRset. Nothing limited the product, so a zone with many such keys and signatures could keep a CPU busy for minutes.
+
+**Fix, the number of checks.** One validation makes at most 2,000 checks. Counted are, before an RRset is checked, for each of its RRSIGs by the zone the DNSKEYs with its tag and algorithm, and one when there is none; and each comparison of a DNSKEY with a DS or a trust anchor of its tag. An RRset is checked once, and again only when a later answer has added a record or a signature to it; a signature received again is not added. The answers of signed zones need fewer: some 10 for a name, and for the longest alias chain some 600 with four signatures on every RRset, or 1,292 with names of the most labels. Past the limit the verdict is Bogus (`sig-check-limit`), whatever has verified before: neither Secure nor Insecure can be told when the record left unchecked may be the one that decides. Tests: `resolver/memory/sig_check_limit_test.go`, with the same counts in every sibling.
+
+**Fix, the size of a key.** A check under an RSA key grows with the size of the modulus, and only the size of a DNS message limited that. A key of more than 4096 bits, the most RFC 3110 §2 and RFC 5702 §2 allow, now verifies no signature. Test: `dnssec/name_class_test.go`.
+
+**dnsdata-js, dnsdata-rs:** the same.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+
+---
+
+## UF-028
+
+### The root as the closest encloser of a name denied with NSEC
+
+**TS source:** `packages/core/src/verifier/leaf_negative.ts::closest_encloser_nsec`. Go: `verifier/leaf_negative.go::closestEncloserNSEC`; dnsdata-rs: `dnsdata/src/verifier/leaf_negative.rs`.
+
+**Problem.** The closest encloser was the longest ancestor shared with the owner or the next name of the covering NSEC, kept only when it had a label. For a name whose top label does not exist it is the root, so the denial failed and the verdict was Indeterminate. With NSEC3 it was right.
+
+**Fix.** The root counts as an ancestor. Tests: `nope.`, `a.nope.` and `zz.` in `resolver/memory/denial_proof_test.go`.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+
+---
+
+## UF-029
+
+### A query of type DS at a signed delegation
+
+**TS source:** `packages/core/src/verifier/chain.ts`. Go: `verifier/chain.go::validateOneHop`, `descendInto`; dnsdata-rs: `dnsdata/src/verifier/chain.rs`.
+
+**Problem.** The label walk descends into every zone on the way to the query name, that of the name itself too, and then looked for the DS there. The DS is data of the parent (RFC 4035 §2.4) and has no RRSIG by the child, so the verdict was Bogus (`no-rrsig`). With `CutBySigner` it was Secure.
+
+**Fix.** A query of type DS ends in the parent. Where there is no DS, nothing changes: an unsigned delegation is Insecure. Tests: `child.test./DS` and others in `resolver/memory/denial_proof_test.go`.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+
+---
+
+## UF-030
+
+### A query of type RRSIG
+
+**TS source:** `packages/core/src/verifier/chain.ts::resolve_leaf`. Go: `verifier/chain.go::resolveLeaf`; dnsdata-rs: `dnsdata/src/verifier/chain.rs`.
+
+**Problem.** RRSIGs in the answer to a query of type RRSIG were looked up as an RRset that must be signed. An RRSIG never is (RFC 4035 §2.2), so the verdict was Bogus for a correct answer.
+
+**Fix.** The verdict is Indeterminate: nothing says whether the RRSIGs are those of the zone. A denial is decided as before. Tests: `resolver/memory/denial_proof_test.go`.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
+
+---
+
+## UF-031
+
+### A SHA-1 DS next to a SHA-256 one
+
+**TS source:** `packages/core/src/verifier/chain.ts::match_ksk_with_ds`. Go: `verifier/chain.go::matchKSKWithDS`; dnsdata-rs: `dnsdata/src/verifier/chain.rs`.
+
+**Problem.** Every DS of a supported digest type was used. A validator should ignore those of SHA-1 where one of SHA-256 is there (RFC 4509 §3), so that the weaker digest does not decide.
+
+**Fix.** That. A SHA-256 DS of an algorithm the library does not implement does not count, or the delegation would become Insecure. Trust anchors are used as configured. Tests: `verifier/ds_support_test.go`.
 
 **Tracking:** fixed in Go, dnsdata-js and dnsdata-rs (unreleased).
 

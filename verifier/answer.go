@@ -13,9 +13,9 @@ import (
 // zoneName, which has just verified, with every RRSIG over it by
 // zoneName that verifies on its own. It holds what those cover: a record
 // received twice, in whatever words, is in it once (RFC 4034 §6.3).
-func (v *Verifier) buildAnswer(z *dnssec.Zone, zoneName, qname string, qtype uint16) (*Answer, error) {
+func (v *Verifier) buildAnswer(z *dnssec.Zone, zoneName, qname string, qtype uint16, w *work) (*Answer, error) {
 	rrset := z.FindRRSet(qname, qtype)
-	sigs := verifiedSigs(z, zoneName, qname, qtype)
+	sigs := w.sigs.verified(z, zoneName, qname, qtype)
 	a := &Answer{Name: qname, Type: qtype, Records: make([]AnswerRecord, 0, len(rrset))}
 	for _, rr := range rrset {
 		rdata, err := signedRData(z, rr)

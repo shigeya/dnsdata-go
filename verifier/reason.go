@@ -57,6 +57,9 @@ const (
 	// CodeWildcardProofMissing: a wildcard-synthesised answer lacks the
 	// proof that the next closer name does not exist → ErrBogus.
 	CodeWildcardProofMissing = "wildcard-proof-missing"
+	// CodeSigCheckLimit: the responses ask for more signature checks than
+	// one validation makes → ErrBogus.
+	CodeSigCheckLimit = "sig-check-limit"
 )
 
 // codeSentinels maps a code to its sentinel; codes not listed map to
@@ -162,10 +165,13 @@ type rrsetCheck struct {
 // always have; if the cause is an unsupported algorithm,
 // result.ReasonCode records it.
 func (v *Verifier) checkRRSet(z *dnssec.Zone, zoneName, name string, rrtype uint16, mode dnssec.KeyVerifyMode, result *Result) (rrsetCheck, error) {
-	results := z.CheckRRSet(name, rrtype, mode, zoneName)
+	results := result.work.sigs.check(z, zoneName, name, rrtype, mode).results
 	ok, err := dnssec.RRSetVerified(results)
 	c := rrsetCheck{ok: ok, sigs: sigChecks(name, results)}
-	if !ok {
+	switch {
+	case result.work.sigs.exhausted:
+		c.code = CodeSigCheckLimit
+	case !ok:
 		c.code = sigFailureCode(results)
 	}
 	v.emitRRSetCheck(name, rrtype, c, err)

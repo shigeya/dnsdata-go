@@ -19,11 +19,11 @@ import (
 // result.Chain, except when the outcome is Insecure: as at a delegation,
 // the chain ends above the data that was not authenticated.
 func (v *Verifier) provenWildcard(z *dnssec.Zone, zoneName, owner string, rrtype uint16, sigs []SigCheck, result *Result) (*WildcardInfo, *hopOutcome) {
-	wc := detectWildcard(z, zoneName, owner, rrtype)
+	wc := detectWildcard(result.work.sigs.verified(z, zoneName, owner, rrtype), owner)
 	proven, reason := false, ""
 	if wc != nil {
 		var span *optOutSpan
-		if proven, reason, span = v.proveQnameNonExistence(z, zoneName, wc.NextCloser, result.hashes); span != nil {
+		if proven, reason, span = v.proveQnameNonExistence(z, zoneName, wc.NextCloser, result.work); span != nil {
 			return nil, span.outcome()
 		}
 	}
@@ -40,12 +40,11 @@ func (v *Verifier) provenWildcard(z *dnssec.Zone, zoneName, owner string, rrtype
 	return wc, nil
 }
 
-// detectWildcard reports whether the verified (qname, qtype) rrset of z,
-// the zone named zoneName, was produced by wildcard expansion, by
-// comparing the Labels field of its RRSIGs with the one of an RRSIG made
-// at qname itself ([signedLabels], RFC 4035 §5.3.2). Only the RRSIGs by
-// zoneName that verify are used: the Labels field of any other is not
-// authenticated.
+// detectWildcard reports whether the rrset at qname that verified lists the
+// RRSIGs of was produced by wildcard expansion, by comparing their Labels
+// field with the one of an RRSIG made at qname itself ([signedLabels],
+// RFC 4035 §5.3.2). verified holds only RRSIGs by the zone that verify: the
+// Labels field of any other is not authenticated.
 //
 // Of several, the largest Labels field decides. One equal to that of
 // qname signs the rrset at qname itself; otherwise a wildcard with
@@ -55,15 +54,10 @@ func (v *Verifier) provenWildcard(z *dnssec.Zone, zoneName, owner string, rrtype
 // [WildcardInfo] (still without ProofReason) when synthesis is
 // observed; the caller is expected to verify non-existence of the
 // next-closer name before promoting it to Result.
-func detectWildcard(z *dnssec.Zone, zoneName, qname string, qtype uint16) *WildcardInfo {
+func detectWildcard(verified []*dnssec.RRSig, qname string) *WildcardInfo {
 	labels := -1
-	for _, sig := range z.FindRRSIGs(qname, qtype, zoneName) {
-		if int(sig.Labels) <= labels {
-			continue
-		}
-		if ok, err := z.VerifyRRSIG(qname, qtype, sig, dnssec.KeyModeNone); err == nil && ok {
-			labels = int(sig.Labels)
-		}
+	for _, sig := range verified {
+		labels = max(labels, int(sig.Labels))
 	}
 	if labels < 0 || labels >= signedLabels(qname) {
 		return nil
@@ -104,16 +98,16 @@ func signedLabels(owner string) int {
 //     does not rule out an unsigned delegation there, and span is set.
 //
 // Returns (true, reason, span) on success, (false, "", nil) otherwise.
-func (v *Verifier) proveQnameNonExistence(z *dnssec.Zone, zoneName, nextCloser string, hashes *nsec3Hashes) (proven bool, reason string, span *optOutSpan) {
+func (v *Verifier) proveQnameNonExistence(z *dnssec.Zone, zoneName, nextCloser string, w *work) (proven bool, reason string, span *optOutSpan) {
 	// NSEC first.
 	for _, c := range nsecHandlers(z, nextCloser) {
 		if c.covers(zoneName, nextCloser) && !c.showsEmptyNonTerminal(nextCloser) &&
-			verifiesIn(z, zoneName, c.owner, types.TypeNSEC) {
+			w.sigs.verifiesIn(z, zoneName, c.owner, types.TypeNSEC) {
 			return true, fmt.Sprintf("NSEC at %s covers next-closer %s", c.owner, nextCloser), nil
 		}
 	}
 	// NSEC3.
-	if c := v.findCoveringNSEC3(z, zoneName, hashes.nsec3sOf(z), nextCloser); c != nil {
+	if c := v.findCoveringNSEC3(z, zoneName, w.hashes.nsec3sOf(z), nextCloser, w); c != nil {
 		return true, fmt.Sprintf("NSEC3 at %s covers hash of next-closer %s", c.owner, nextCloser), c.optOutSpan(nextCloser)
 	}
 	return false, "", nil

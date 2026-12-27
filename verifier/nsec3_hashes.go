@@ -11,8 +11,9 @@ import "github.com/shigeya/dnsdata-go/dnssec"
 // set of parameters, and a name is hashed for the zone it is in, so the
 // names are the query name, its ancestors up to the root and a wildcard, at
 // most 129 for the 127 labels a name can have, at each of the
-// 1 + [MaxAliasHops] names of an alias chain: 1,419 hashes in all.
-const maxNSEC3Hashes = 1500
+// 1 + [MaxAliasHops] names of an alias chain: 1,419 hashes in all, and twice
+// as many while a zone replaces its parameters and has both sets.
+const maxNSEC3Hashes = 3000
 
 // nsec3Params are the parameters of an NSEC3 hash (RFC 5155 §5), of which
 // SHA-1 is the only algorithm.

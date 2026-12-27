@@ -24,46 +24,27 @@ import (
 // Insecure claim, fall back to existing behaviour").
 //
 // parentName is the name of parent, the signer the proof's RRSIGs must
-// name ([verifiesIn]).
-func (v *Verifier) proveNoDS(parent *dnssec.Zone, parentName, childName string, hashes *nsec3Hashes) (code, reason string) {
-	if proven, why := v.proveNoDSWithNSEC(parent, parentName, childName); proven {
+// name ([sigChecker.verifiesIn]).
+func (v *Verifier) proveNoDS(parent *dnssec.Zone, parentName, childName string, w *work) (code, reason string) {
+	if proven, why := v.proveNoDSWithNSEC(parent, parentName, childName, w); proven {
 		return CodeNoDS, why
 	}
-	if code, why := v.proveNoDSWithNSEC3(parent, parentName, childName, hashes); code != "" {
+	if code, why := v.proveNoDSWithNSEC3(parent, parentName, childName, w); code != "" {
 		return code, why
 	}
 	return "", "no NSEC/NSEC3 records prove no-DS for " + childName
 }
 
-// verifiesIn reports whether the (owner, rrtype) RRset of z, the zone
-// named zoneName, verifies as a record of owner itself: under an RRSIG
-// whose signer is zoneName (RFC 4035 §5.3.1) and whose Labels field is
-// that of owner. An RRset expanded from a wildcard verifies with a
-// smaller one, but an NSEC or NSEC3 then says nothing about owner. A
-// check that cannot be carried out counts as not verified.
-func verifiesIn(z *dnssec.Zone, zoneName, owner string, rrtype uint16) bool {
-	labels := signedLabels(owner)
-	for _, sig := range z.FindRRSIGs(owner, rrtype, zoneName) {
-		if int(sig.Labels) != labels {
-			continue
-		}
-		if ok, err := z.VerifyRRSIG(owner, rrtype, sig, dnssec.KeyModeNone); err == nil && ok {
-			return true
-		}
-	}
-	return false
-}
-
 // proveNoDSWithNSEC searches parent for a single NSEC RR whose owner
 // matches childName AND whose bitmap has the no-DS shape (NS without
 // DS or SOA). That NSEC must verify against the parent's keys.
-func (v *Verifier) proveNoDSWithNSEC(parent *dnssec.Zone, parentName, childName string) (bool, string) {
+func (v *Verifier) proveNoDSWithNSEC(parent *dnssec.Zone, parentName, childName string, w *work) (bool, string) {
 	candidates := nsecHandlers(parent, childName)
 	for _, c := range candidates {
 		if !c.nsec.MatchesName(c.owner, childName) {
 			continue
 		}
-		if !c.nsec.ProvesNoDS() || !verifiesIn(parent, parentName, c.owner, types.TypeNSEC) {
+		if !c.nsec.ProvesNoDS() || !w.sigs.verifiesIn(parent, parentName, c.owner, types.TypeNSEC) {
 			continue
 		}
 		return true, fmt.Sprintf("NSEC at %s asserts NS without DS", c.owner)
@@ -86,19 +67,19 @@ func (v *Verifier) proveNoDSWithNSEC(parent *dnssec.Zone, parentName, childName 
 //
 // The code is [CodeNoDS] for a matching denial and [CodeOptOut] for an
 // Opt-Out span, empty when neither is proven.
-func (v *Verifier) proveNoDSWithNSEC3(parent *dnssec.Zone, parentName, childName string, hashes *nsec3Hashes) (code, reason string) {
-	nsec3s := hashes.nsec3sOf(parent)
+func (v *Verifier) proveNoDSWithNSEC3(parent *dnssec.Zone, parentName, childName string, w *work) (code, reason string) {
+	nsec3s := w.hashes.nsec3sOf(parent)
 
 	// Matching denial: owner-hash == hash(childName).
 	for _, c := range nsec3s.matching(childName) {
-		if !c.h.ProvesNoDS() || !verifiesIn(parent, parentName, c.owner, types.TypeNSEC3) {
+		if !c.h.ProvesNoDS() || !w.sigs.verifiesIn(parent, parentName, c.owner, types.TypeNSEC3) {
 			continue
 		}
 		return CodeNoDS, fmt.Sprintf("NSEC3 at %s (matching hash) asserts NS without DS", c.owner)
 	}
 
 	// Next closer name in an opt-out span.
-	if proof, ok := v.closestEncloserProofNSEC3(parent, parentName, nsec3s, childName); ok && proof.span != nil {
+	if proof, ok := v.closestEncloserProofNSEC3(parent, parentName, nsec3s, childName, w); ok && proof.span != nil {
 		return CodeOptOut, proof.span.reason()
 	}
 	return "", ""
