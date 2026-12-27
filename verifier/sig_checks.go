@@ -177,7 +177,10 @@ func (s *sigChecker) check(z *dnssec.Zone, zoneName, owner string, rrtype uint16
 	}
 	var c checkedRRSet
 	for i, sig := range sigs {
-		o := s.made[names[i]]
+		o, made := s.made[names[i]]
+		if !made { // the zero status is SigVerified
+			o = checkOutcome{status: dnssec.SigInvalid}
+		}
 		c.results = append(c.results, dnssec.SigResult{RRSig: sig.sig, Status: o.status, Err: o.err})
 		if o.status == dnssec.SigVerified && o.err == nil {
 			c.verified = append(c.verified, sig.sig)
@@ -247,8 +250,8 @@ func (s *sigChecker) makeChecks(ref checkRef, zoneName string, sigs []signedRR, 
 		z.AddRR(rr)
 	}
 	keys.addTo(z, ref, zoneName, sigs)
-	for i, r := range z.CheckRRSet(ref.owner, ref.rrtype, ref.mode, zoneName) {
-		s.made[todo[i]] = checkOutcome{r.Status, r.Err}
+	for _, r := range z.CheckRRSet(ref.owner, ref.rrtype, ref.mode, zoneName) {
+		s.made[checkName{todo[0].covered, r.RRSig.ValueString()}] = checkOutcome{r.Status, r.Err}
 	}
 	return true
 }
