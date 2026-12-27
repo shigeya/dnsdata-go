@@ -84,6 +84,12 @@
 // from a cold one by inspecting the [Result]. Resolver errors are
 // never cached.
 //
+// Signatures. A run that validates a number of names one after another
+// can also share a [dnssec.VerifiedSignatures], attached with
+// [WithVerifiedSignatures]: the public-key computation for a signature
+// that verified before, such as those of the root zone, is then not
+// made again. Every other check is, so the [Result] is the same.
+//
 // Out of scope (tracked separately):
 //
 //   - RFC 5011 trust-anchor key rollover.

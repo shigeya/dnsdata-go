@@ -4,6 +4,26 @@ All notable changes to dnsdata-go are recorded here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Added
+
+- **Signatures that verified can be remembered across `Validate` calls**
+  (UP-027), for validating a number of names one after another. Each chain is
+  walked from the root, so the signatures of the root and the top-level
+  domains were computed again for every name. Create a
+  `dnssec.VerifiedSignatures`, give it to the verifiers with
+  `verifier.WithVerifiedSignatures` (or to a `dnssec.Zone` with
+  `SetVerifiedSignatures`), and drop it when the names are done. The
+  public-key computation for a signature it holds is skipped, and nothing
+  else: validity windows, signers, keys and DS records are checked each time,
+  and the signature counts toward the limit on signature checks. A `Result`
+  is therefore the same with and without it, whatever was validated before.
+  It holds signatures that verified only, at most 4,096. One of more than 512
+  octets, or by a key of more than 1,027, the most that DNSSEC allows, is
+  computed each time, with the same outcome. Without the option nothing
+  changes.
+
 ## [0.22.0] — 2026-12-27
 
 A security release, together with dnsdata-js and dnsdata-rs: DNS responses

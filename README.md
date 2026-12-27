@@ -40,7 +40,8 @@ per-release detail.
 - **Resolvers.** `resolver/doh` and `resolver/auth` return
   `resolver.Response{Records, AD, RCode}`. An optional `Cache`
   (`WithCache`, built-in `MemoryCache`) lets a batch run reuse root and
-  TLD DNSKEY / DS rrsets.
+  TLD DNSKEY / DS rrsets, and `WithVerifiedSignatures` lets it compute the
+  signatures over them once, with the same results.
 - **Zones.** Master-file reader (lenient `ReadString` and strict
   `ReadStringStrict`), RFC 4034 §6 canonical output, RFC 3597 unknown
   types (`TYPE<n>`, `\# <len> <hex>`), and the extended RR handler set

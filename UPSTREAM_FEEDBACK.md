@@ -124,6 +124,7 @@ UF status legend:
 | [UP-024](#up-024) | `AliasStep.Wildcard`: a CNAME / DNAME hop synthesised from a wildcard carries the same `WildcardInfo` as `Result.Wildcard`, and without the next-closer proof the hop is Bogus (`wildcard-proof-missing`); shared vectors `x.wc` / `x.wcw` in `testdata/signed/` | `verifier/wildcard.go::provenWildcard`, `verifier/alias.go`, `verifier/result.go::AliasStep` | landed in all three | main | main | main |
 | [UP-025](#up-025) | `Result.NegativeSOA` (the signature-verified SOA of a secure negative answer and its RFC 2308 negative-caching TTL) and `AliasStep.TTL`; `resolver/memory` puts the apex SOA in negative answers; shared vectors `negativeSoa` / `aliasTtls` | `verifier/negative_soa.go`, `verifier/alias.go`, `verifier/result.go`, `resolver/memory/answer.go` | landed in all three | main | main | main |
 | [UP-026](#up-026) | Opt-in zone-cut discovery from RRSIG signer names (`WithCutDiscovery(CutBySigner)`; default `CutByLabel`, unchanged): DS asked for at the zone cuts only, not at every label; falls back to the label walk with a `cut-fallback` event; `dnsview -cut-discovery label\|signer` | `verifier/cut.go`, `verifier/chain.go`, `cmd/dnsview/run.go` | landed in all three | main | main | main |
+| [UP-027](#up-027) | Signatures that verified, remembered across `Validate` calls in a `dnssec.VerifiedSignatures` the caller creates (`WithVerifiedSignatures`; off by default): the public-key computation is skipped for those it holds, and every `Result` is the same (DESIGN.md §4 SHOULD #13a) | `dnssec/verified_signatures.go`, `dnssec/sigcheck.go`, `verifier/verifier.go` | landed in all three | main | main | main |
 
 UP status legend:
 
@@ -2427,6 +2428,41 @@ dnsdata-js: `VerifierOptions.cutDiscovery?: 'label' | 'signer'` (default `'label
 - *Events.* No other step kind changes. `zone` events still come once per zone from the root down; the order of the `query` events changes (the answer first, then the DS from the bottom up) and there are fewer of them.
 
 **Tests.** In all three, over the signed hierarchy in `resolver/memory` with NSEC, NSEC3, NSEC3 with salt and NSEC3 Opt-Out: for every shared verdict case, both walks give the same `Result` apart from `Evidence`, the signer walk's `Evidence` is a subset of the label walk's apart from the qname's records, each lookup is made once and the signer walk makes at most one lookup more; for `www.example.test./A` the DS is asked for at `example.test.` and `test.` only, from the bottom up; signed answers do not fall back; a resolver rewriting RRSIGs drives `signer-not-ancestor`, `signer-mismatch` and `ds-chain` (two ways); `www.insecure.test.` falls back as `unsigned`. `dnsview` tests the flag. dnsdata-rs's Go-generated golden includes `CutBySigner` Results. No shared vector changes.
+
+**Tracking:** landed in dnsdata-go, dnsdata-js and dnsdata-rs `main` together.
+
+---
+
+## UP-027
+
+### Signatures that verified, remembered across `Validate` calls (`VerifiedSignatures`, opt-in)
+
+**Source:** `dnssec/verified_signatures.go`, `dnssec/sigcheck.go`, `dnssec/zone.go::SetVerifiedSignatures`, `verifier/verifier.go::WithVerifiedSignatures`, `verifier/chain.go::newZone`; dnsdata-js `src/dnssec/{verified_signatures,sigcheck,dnssec_zone}.ts`, `src/verifier/{verifier,chain}.ts`; dnsdata-rs `crates/dnsdata/src/dnssec/{verified_signatures,sigcheck,zone}.rs`, `crates/dnsdata/src/verifier/verifier.rs`.
+
+**Why it matters.** A program that validates a number of names one after another walks each chain from the root. A `Cache` saves the queries, but the signatures of the root, the top-level domains and the zones the names share were computed again for every name, and the public-key computation is most of the time a validation takes.
+
+**API.**
+
+```go
+sigs := dnssec.NewVerifiedSignatures() // for one set of names; dropped after it
+v, err := verifier.NewVerifier(verifier.WithResolver(r), verifier.WithCache(cache),
+    verifier.WithVerifiedSignatures(sigs))
+```
+
+`(*VerifiedSignatures).Len()`, and `(*Zone).SetVerifiedSignatures` for a `dnssec.Zone` used without a verifier. dnsdata-js: `new VerifiedSignatures()`, `.size`, `VerifierOptions.verifiedSignatures`, `DNSSecZone.set_verified_signatures`. dnsdata-rs: `dnssec::VerifiedSignatures::new()`, `len()`, `is_empty()`, `VerifierBuilder::verified_signatures(Arc<VerifiedSignatures>)`. Not in the browser bindings, which have no cache option either.
+
+**How it works.** The one place that calls `DNSKey.Verify` for an RRSIG first looks for the signature in the set, and adds it when it verified. The entry is a SHA-256 digest of all that `Verify` reads: the algorithm, the public key, the digest of the signed data (RFC 4034 §3.1.8.1) and the signature, each of a fixed size or with its length before it. What is held is a fact that depends on neither the time, the zone nor the trust anchors.
+
+**Design decisions.**
+
+- *Below every other check.* The validity window, the signer and the owner name, the key tag, flags and protocol, the match of the keys with the DS records or trust anchors, and the count toward the limit on signature checks (UF-027) come before that place, and are made each time. No `Result` depends on what was validated before.
+- *Signatures that verified only.* One that did not verify, or could not be checked, is computed again, so that its status and error stay the same.
+- *A largest number, 4,096, without eviction.* A few hundred are enough for some hundred names, and the signatures of the root and the top-level domains come first. When it is full, which one zone with many signatures can cause, the others are computed each time.
+- *A largest size.* A signature of more than 512 octets, or one under a public key of more than 1,027, is not looked up or remembered but computed as without the set. RSA has the largest: a signature is as long as the modulus, and a key is up to 3 octets for the length of the exponent, the exponent and the modulus, both of up to 4096 bits (RFC 3110 §2, RFC 5702 §2). ECDSA (RFC 6605) and EdDSA (RFC 8080) have at most 114 octets. Without these limits a server could have a signature of 60,000 octets hashed again for each of thousands of keys that are rejected at once otherwise. The outcome is the same on both sides of them.
+- *A concrete type, not an interface.* An implementation of the caller's own could answer that anything verified. For the same reason there is no way to add, export or import entries, and nothing in a `Result` or a step event tells whether a signature was found.
+- *dnsdata-js: keys of a class of the caller's own.* A registry can give DNSKEY handlers of a class derived from `DNSKey`, whose computation may be another one. Such keys do not use the set. In Go and Rust the type of the keys is concrete and its computation cannot be replaced.
+
+**Tests.** In all three: every bit of the key, the data and the signature, and every algorithm, makes another entry; failures are not remembered; both largest numbers at the limit and one above; the window, the signer, the flags, the mode, the DS and the trust anchor are checked with the signature held; every verdict case over NSEC, NSEC3 and Opt-Out, with each record of the answers left out or changed, gives the same `Result` with one set used throughout; the cases of the limit on signature checks, with the signatures remembered; use from several goroutines or threads. No shared vector changes.
 
 **Tracking:** landed in dnsdata-go, dnsdata-js and dnsdata-rs `main` together.
 
