@@ -157,6 +157,66 @@ func TestSeparateAnswers_LargeRRsetBoundary(t *testing.T) {
 	}
 }
 
+// dsRRsetOfSize returns the DS RRset of example.test. in the zone test., with
+// two DS records of an unassigned digest type more: octets octets in the form
+// that is signed.
+func dsRRsetOfSize(t *testing.T, h *hierarchy, octets int) []*zone.ResourceRecord {
+	t.Helper()
+	const (
+		overhead = 14 + 2 + 2 + 4 + 2 // name, type, class, TTL, RDLENGTH
+		own      = overhead + 4 + 32  // the DS of the zone, with a SHA-256 digest
+		fixed    = 4                  // key tag, algorithm, digest type
+	)
+	rrset := joined(h.tld.FindRRSet("example.test.", types.TypeDS))
+	digests := octets - own - 2*(overhead+fixed)
+	for i, size := range []int{digests / 2, digests - digests/2} {
+		rrset = append(rrset, record(t, "example.test.", types.TypeDS, fmt.Sprintf("%d 13 250 %s", i+1, strings.Repeat("ab", size))))
+	}
+	return rrset
+}
+
+// What an RRset has beyond the first 64 KiB counts for each answer that
+// carries it, also when no check is made of it: when its signatures were
+// checked before, and when they name no key. An RRset of 64 KiB counts nothing
+// more. The counts are those of every sibling implementation.
+func TestSeparateAnswers_LargeRRsetWithoutChecks(t *testing.T) {
+	_, key := seededKey(t, "test.", "test-ksk")
+	for _, tc := range []struct{ octets, again, noKey int }{
+		// The rest of the walk through the alias, which asks for the DS
+		// twice, is 12 checks, and that of the walk up to the DS 5.
+		{1 << 16, 12 + 1, 5 + 1},
+		{1<<16 + 1, 12 + 2 + 1, 5 + 1},
+		{1<<17 + 1, 12 + 3 + 2, 5 + 2},
+	} {
+		h := buildHierarchy(t)
+		rrset := dsRRsetOfSize(t, h, tc.octets)
+		sig := signedBy(t, key, "test.", rrset...)
+		for _, answer := range []struct {
+			name string
+			sig  *zone.ResourceRecord
+			own  int // the checks made without those added
+			want verifier.Verdict
+		}{
+			{"again", sig, tc.again, verifier.VerdictSecure},
+			{"no key", brokenSig(sig, map[int]string{sigFieldKeyTag: "1"}), tc.noKey, verifier.VerdictBogus},
+		} {
+			for _, added := range []int{maxSigChecks - answer.own, maxSigChecks - answer.own + 1} {
+				e := edits{
+					{"example.test.", types.TypeDS}: replacing(append(joined(rrset), answer.sig)...),
+					{"test.", types.TypeDS}:         withBadSigs(t, types.TypeDS, added),
+				}
+				res := validate(t, hashLimitVerifier(t, h, e, verifier.CutByLabel), "alias.example.test.", types.TypeA)
+				if answer.own+added > maxSigChecks {
+					checkBeyondLimit(t, res)
+				} else if res.Verdict != answer.want || res.ReasonCode == verifier.CodeSigCheckLimit {
+					t.Errorf("%s, %d octets, %d signatures added: Verdict = %v (%s), want %v within the limit",
+						answer.name, tc.octets, added, res.Verdict, res.ReasonCode, answer.want)
+				}
+			}
+		}
+	}
+}
+
 // txtOfSize returns the value of a TXT record with octets octets of RDATA.
 func txtOfSize(octets int) string {
 	const most = 256 // of one string, with its length

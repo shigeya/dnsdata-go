@@ -6,7 +6,6 @@ import (
 	"encoding/binary"
 	"fmt"
 	"slices"
-	"sync"
 
 	"github.com/shigeya/dnsdata-go/dnssec"
 	"github.com/shigeya/dnsdata-go/internal/dnsname"
@@ -31,8 +30,10 @@ import (
 const maxSigChecks = 3000
 
 // sigCheckOctets is how much of an RRset, in the form that is signed, counts
-// as one check: each hashes all of it. Few RRsets are larger, but one whose
-// names were compressed can be some 30 times the message it came in.
+// as one check: each hashes all of it. So does finding the checks made of it
+// before, which counts what is beyond the first of these units in each answer
+// that carries the RRset. Few RRsets are larger, but one whose names were
+// compressed can be some 30 times the message it came in.
 const sigCheckOctets = 1 << 16
 
 // sigChecker makes the signature checks of one Validate call, up to
@@ -171,8 +172,8 @@ func (s *sigChecker) check(z *dnssec.Zone, zoneName, owner string, rrtype uint16
 		return c
 	}
 	sigs := rrsigsOver(z, owner, rrtype, zoneName)
-	names := s.namesOf(ref, zoneName, sigs)
-	if !s.makeChecks(ref, zoneName, sigs, names) {
+	names, cost := s.namesOf(ref, zoneName, sigs)
+	if !s.makeChecks(ref, zoneName, sigs, names, cost) {
 		return checkedRRSet{}
 	}
 	var c checkedRRSet
@@ -190,45 +191,49 @@ func (s *sigChecker) check(z *dnssec.Zone, zoneName, owner string, rrtype uint16
 	return c
 }
 
-// namesOf returns the name of the check of each of sigs over the RRset ref.
-func (s *sigChecker) namesOf(ref checkRef, zoneName string, sigs []signedRR) []checkName {
+// namesOf returns the name of the check of each of sigs over the RRset ref,
+// and what each of them counts.
+func (s *sigChecker) namesOf(ref checkRef, zoneName string, sigs []signedRR) ([]checkName, int) {
 	if len(sigs) == 0 {
-		return nil
+		return nil, 0
 	}
+	content := contentOf(ref.zone, ref.zone.FindRRSet(ref.owner, ref.rrtype))
 	covered := fmt.Sprintf("%d %d %q %q", ref.mode, ref.rrtype, s.keys[dnsname.Canonical(zoneName)].id,
-		s.contentID(ref.owner, contentOf(ref.zone, ref.zone.FindRRSet(ref.owner, ref.rrtype))))
+		s.contentID(ref.owner, content))
 	out := make([]checkName, len(sigs))
 	for i, sig := range sigs {
 		out[i] = checkName{covered, sig.sig.ValueString()}
 	}
-	return out
+	return out, costOf(ref, content)
 }
 
-// costOf returns what each check over the RRset ref counts, by the size of
-// its records in the form that is signed (RFC 4034 §3.1.8.1).
-func costOf(ref checkRef) int {
+// costOf returns what each check over the RRset ref, with that content,
+// counts, by the size of its records in the form that is signed (RFC 4034
+// §3.1.8.1).
+func costOf(ref checkRef, content [][]byte) int {
 	owner, err := wire.DomainNameToWire(ref.owner)
 	if err != nil {
 		return 1 // no check gets as far as a hash
 	}
 	const fixedOctets = 10 // type, class, original TTL and RDLENGTH
 	octets := 0
-	for _, part := range contentOf(ref.zone, ref.zone.FindRRSet(ref.owner, ref.rrtype)) {
+	for _, part := range content {
 		octets += len(owner) + fixedOctets + len(part) - classOctets
 	}
 	return max(1, (octets+sigCheckOctets-1)/sigCheckOctets)
 }
 
 // makeChecks makes the checks names, of sigs over the RRset ref, but for
-// those made before. It returns false, having made none, when they are more
-// than are left.
-func (s *sigChecker) makeChecks(ref checkRef, zoneName string, sigs []signedRR, names []checkName) bool {
+// those made before. Each counts cost for every key it may need, and the
+// RRset itself, which was hashed to name them, cost - 1 if they count less.
+// It returns false, having made none, when that is more than is left.
+func (s *sigChecker) makeChecks(ref checkRef, zoneName string, sigs []signedRR, names []checkName, cost int) bool {
 	keys := s.keys[dnsname.Canonical(zoneName)]
 	// What the checks are made of, and nothing else of the answer.
 	z := s.newZone()
 	var todo []checkName
 	isTodo := map[checkName]struct{}{}
-	cost := sync.OnceValue(func() int { return costOf(ref) })
+	before := s.used
 	for i, name := range names {
 		if _, made := s.made[name]; made {
 			continue
@@ -236,12 +241,15 @@ func (s *sigChecker) makeChecks(ref checkRef, zoneName string, sigs []signedRR, 
 		if _, twice := isTodo[name]; twice {
 			continue
 		}
-		if !s.take(max(1, keys.candidates(ref, zoneName, sigs[i].sig)*cost())) {
+		if !s.take(max(1, keys.candidates(ref, zoneName, sigs[i].sig)*cost)) {
 			return false
 		}
 		isTodo[name] = struct{}{}
 		todo = append(todo, name)
 		z.AddRR(sigs[i].rr)
+	}
+	if rest := cost - 1 - (s.used - before); rest > 0 && !s.take(rest) {
+		return false
 	}
 	if len(todo) == 0 {
 		return true
@@ -324,13 +332,12 @@ func (s *sigChecker) verified(z *dnssec.Zone, zoneName, owner string, rrtype uin
 // smaller one, but an NSEC or NSEC3 then says nothing about owner. A
 // check that cannot be carried out counts as not verified.
 func (s *sigChecker) verifiesIn(z *dnssec.Zone, zoneName, owner string, rrtype uint16) bool {
-	labels := signedLabels(owner)
-	for _, sig := range s.verified(z, zoneName, owner, rrtype) {
-		if int(sig.Labels) == labels {
-			return true
-		}
+	sigs := s.verified(z, zoneName, owner, rrtype)
+	if len(sigs) == 0 {
+		return false // most records of an answer made to be slow, so before the labels
 	}
-	return false
+	labels := signedLabels(owner)
+	return slices.ContainsFunc(sigs, func(sig *dnssec.RRSig) bool { return int(sig.Labels) == labels })
 }
 
 // outcome is the Bogus outcome of the hop for qname when s is exhausted,
