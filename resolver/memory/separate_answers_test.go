@@ -94,6 +94,39 @@ func TestSeparateAnswers_LargeRRset(t *testing.T) {
 	}
 }
 
+// A check over an RRset of more than 64 KiB in the form that is signed counts
+// once for each 64 KiB begun. The RRset itself still validates.
+func TestSeparateAnswers_LargeRRsetCountsMore(t *testing.T) {
+	const (
+		records = 300
+		octets  = 16 + 2 + 2 + 4 + 2 + 2 + 255 // name, type, class, TTL, RDLENGTH, preference, exchange
+		units   = (records*octets + 1<<16 - 1) / (1 << 16)
+		own     = 8 + units // the rest of the walk, and the RRset's own signature
+		most    = (maxSigChecks - own) / units
+	)
+	h := buildHierarchy(t)
+	label := strings.Repeat("x", 63)
+	target := strings.Join([]string{label, label, label, label[:61]}, ".") + "."
+	rrset := make([]*zone.ResourceRecord, records)
+	for i := range rrset {
+		rrset[i] = record(t, "m.example.test.", types.TypeMX, fmt.Sprintf("%d %s", i, target))
+	}
+	_, key := seededKey(t, "example.test.", "example-ksk")
+	q := question{"m.example.test.", types.TypeMX}
+	for _, added := range []int{0, most, most + 1} {
+		answer := joined(rrset, []*zone.ResourceRecord{signedBy(t, key, "example.test.", rrset...)})
+		if added > 0 {
+			answer = withBadSigs(t, types.TypeMX, added)(answer, 0)
+		}
+		res := validate(t, hashLimitVerifier(t, h, edits{q: replacing(answer...)}, verifier.CutByLabel), q.name, q.qtype)
+		if added > most {
+			checkBeyondLimit(t, res)
+		} else if res.Verdict != verifier.VerdictSecure {
+			t.Errorf("%d signatures added: Verdict = %v (%s), want Secure", added, res.Verdict, res.ReasonCode)
+		}
+	}
+}
+
 // The NSEC3s of one answer are not tested again at each step after it: one
 // with a salt of its own in each answer costs a hash of the name asked for
 // and of its ancestors, not of every name below as well.

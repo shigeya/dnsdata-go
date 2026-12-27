@@ -6,6 +6,7 @@ import (
 	"encoding/binary"
 	"fmt"
 	"slices"
+	"sync"
 
 	"github.com/shigeya/dnsdata-go/dnssec"
 	"github.com/shigeya/dnsdata-go/internal/dnsname"
@@ -27,6 +28,11 @@ import (
 // replaced), and 1,292 with names of the most labels, each with an NSEC3 of
 // its own.
 const maxSigChecks = 2000
+
+// sigCheckOctets is how much of an RRset, in the form that is signed, counts
+// as one check: each hashes all of it. Few RRsets are larger, but one whose
+// names were compressed can be some 30 times the message it came in.
+const sigCheckOctets = 1 << 16
 
 // sigChecker makes the signature checks of one Validate call, up to
 // [maxSigChecks]. The checks of an RRset are counted before any is made, and
@@ -117,6 +123,9 @@ func (s *sigChecker) setKeys(z *dnssec.Zone, name string) {
 	s.keys[dnsname.Canonical(name)] = keys
 }
 
+// classOctets is the size of the class in front of what contentOf returns.
+const classOctets = 2
+
 // contentOf returns the class and the RDATA octets of each record of rrset,
 // or nil when one cannot be encoded.
 func contentOf(z *dnssec.Zone, rrset []*zone.ResourceRecord) [][]byte {
@@ -191,6 +200,21 @@ func (s *sigChecker) namesOf(ref checkRef, zoneName string, sigs []signedRR) []c
 	return out
 }
 
+// costOf returns what each check over the RRset ref counts, by the size of
+// its records in the form that is signed (RFC 4034 §3.1.8.1).
+func costOf(ref checkRef) int {
+	owner, err := wire.DomainNameToWire(ref.owner)
+	if err != nil {
+		return 1 // no check gets as far as a hash
+	}
+	const fixedOctets = 10 // type, class, original TTL and RDLENGTH
+	octets := 0
+	for _, part := range contentOf(ref.zone, ref.zone.FindRRSet(ref.owner, ref.rrtype)) {
+		octets += len(owner) + fixedOctets + len(part) - classOctets
+	}
+	return max(1, (octets+sigCheckOctets-1)/sigCheckOctets)
+}
+
 // makeChecks makes the checks names, of sigs over the RRset ref, but for
 // those made before. It returns false, having made none, when they are more
 // than are left.
@@ -200,6 +224,7 @@ func (s *sigChecker) makeChecks(ref checkRef, zoneName string, sigs []signedRR, 
 	z := s.newZone()
 	var todo []checkName
 	isTodo := map[checkName]struct{}{}
+	cost := sync.OnceValue(func() int { return costOf(ref) })
 	for i, name := range names {
 		if _, made := s.made[name]; made {
 			continue
@@ -207,7 +232,7 @@ func (s *sigChecker) makeChecks(ref checkRef, zoneName string, sigs []signedRR, 
 		if _, twice := isTodo[name]; twice {
 			continue
 		}
-		if !s.take(max(1, keys.candidates(ref, zoneName, sigs[i].sig))) {
+		if !s.take(max(1, keys.candidates(ref, zoneName, sigs[i].sig)*cost())) {
 			return false
 		}
 		isTodo[name] = struct{}{}
