@@ -98,7 +98,7 @@ func (z *Zone) checkRRSIG(name string, rrsig *RRSig, mode KeyVerifyMode, covered
 	if digestTarget == nil {
 		return SigInvalid, nil
 	}
-	return verifyWithAny(keys, digestTarget, rrsig.Signature)
+	return verifyWithAny(keys, z.verified.verifyWith(digestTarget, rrsig.Signature))
 }
 
 // findSigningKeys returns the DNSKEYs rrsig names (signer, key tag and
@@ -234,14 +234,14 @@ func (z *Zone) filterKeys(keys []*DNSKey, accept func(*DNSKey) (bool, error)) ([
 	return out, firstErr
 }
 
-// verifyWithAny checks signature over data under each key in turn:
+// verifyWithAny checks a signature under each key in turn with verify:
 // SigVerified as soon as one verifies, otherwise the status and error
 // of the first key.
-func verifyWithAny(keys []*DNSKey, data, signature []byte) (SigStatus, error) {
+func verifyWithAny(keys []*DNSKey, verify func(*DNSKey) (bool, error)) (SigStatus, error) {
 	status := SigInvalid // not the zero value, which is SigVerified
 	var firstErr error
 	for i, k := range keys {
-		ok, err := k.Verify(data, signature)
+		ok, err := verify(k)
 		if ok && err == nil {
 			return SigVerified, nil
 		}

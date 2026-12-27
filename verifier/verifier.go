@@ -19,6 +19,7 @@ type Verifier struct {
 	anchors  *dnssec.RootAnchors
 	now      func() time.Time
 	cache    Cache
+	verified *dnssec.VerifiedSignatures
 	registry *zone.Registry
 	// zoneHandlers is set by [WithZoneHandlers].
 	zoneHandlers bool
@@ -57,6 +58,27 @@ func WithClock(now func() time.Time) Option {
 // the verifier behaves as if no cache layer existed.
 func WithCache(c Cache) Option {
 	return func(v *Verifier) { v.cache = c }
+}
+
+// WithVerifiedSignatures makes the Verifier remember in s the signatures
+// that verify, and skip the public-key computation for those s holds
+// already, from an earlier Validate call or from another Verifier. Use it to
+// validate a number of names one after another: each chain starts at the
+// root, so they share many signatures. The caller decides how long s is
+// used, by creating and dropping it, as with [WithCache].
+//
+//	s := dnssec.NewVerifiedSignatures()
+//	v, err := verifier.NewVerifier(verifier.WithResolver(r),
+//		verifier.WithCache(verifier.NewMemoryCache()), verifier.WithVerifiedSignatures(s))
+//
+// Only the time differs: a Validate call returns the same Result, whatever s
+// holds. The validity window of each signature, the keys and the DS records
+// are checked each time ([dnssec.VerifiedSignatures]), and a signature found
+// in s counts toward the limit on signature checks as the others do.
+//
+// Passing nil is equivalent to not setting the option.
+func WithVerifiedSignatures(s *dnssec.VerifiedSignatures) Option {
+	return func(v *Verifier) { v.verified = s }
 }
 
 // WithRegistry makes the Verifier resolve record handlers through reg

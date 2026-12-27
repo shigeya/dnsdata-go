@@ -972,10 +972,12 @@ func normalizeQName(s string) string {
 
 // newZone returns an empty zone whose RRSIG checks use the verifier's
 // clock (RFC 4035 §5.3.1: a signature outside its validity window does
-// not verify) and whose handlers come from the verifier's registry.
+// not verify) and the signatures it remembers, and whose handlers come from
+// the verifier's registry.
 func (v *Verifier) newZone() *dnssec.Zone {
 	z := dnssec.NewZone()
 	z.SetClock(v.now)
+	z.SetVerifiedSignatures(v.verified)
 	z.SetRegistry(v.registry)
 	return z
 }

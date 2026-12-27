@@ -151,19 +151,20 @@ func (w wildcardProof) validate(t *testing.T, r verifier.Resolver, mode verifier
 	return validate(t, w.verifier(t, r, mode), qname, qtype)
 }
 
-func (w wildcardProof) verifier(t *testing.T, r verifier.Resolver, mode verifier.CutDiscovery) *verifier.Verifier {
+// verifier is one for r, with opts besides those of the hierarchy.
+func (w wildcardProof) verifier(t *testing.T, r verifier.Resolver, mode verifier.CutDiscovery, opts ...verifier.Option) *verifier.Verifier {
 	t.Helper()
 	anchors, err := signer.RootAnchors(w.rootKSK)
 	if err != nil {
 		t.Fatal(err)
 	}
-	v, err := verifier.NewVerifier(
+	v, err := verifier.NewVerifier(append([]verifier.Option{
 		verifier.WithResolver(r),
 		verifier.WithTrustAnchors(anchors),
 		verifier.WithClock(func() time.Time { return now }),
 		verifier.WithZoneHandlers(),
 		verifier.WithCutDiscovery(mode),
-	)
+	}, opts...)...)
 	if err != nil {
 		t.Fatal(err)
 	}

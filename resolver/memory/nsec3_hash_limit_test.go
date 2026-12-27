@@ -31,9 +31,9 @@ func prepending(extra []*zone.ResourceRecord) func([]*zone.ResourceRecord, int) 
 	return func(records []*zone.ResourceRecord, _ int) []*zone.ResourceRecord { return joined(extra, records) }
 }
 
-func hashLimitVerifier(t *testing.T, h *hierarchy, e edits, mode verifier.CutDiscovery) *verifier.Verifier {
+func hashLimitVerifier(t *testing.T, h *hierarchy, e edits, mode verifier.CutDiscovery, opts ...verifier.Option) *verifier.Verifier {
 	t.Helper()
-	return wildcardProof{rootKSK: h.rootKSK}.verifier(t, edited{newAuthority(t, h, h.leaf), e, map[question]int{}}, mode)
+	return wildcardProof{rootKSK: h.rootKSK}.verifier(t, edited{newAuthority(t, h, h.leaf), e, map[question]int{}}, mode, opts...)
 }
 
 // Up to the limit the records added change nothing. One more, and the

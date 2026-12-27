@@ -54,6 +54,7 @@ type Zone struct {
 	trusted  []*DNSKey
 	now      func() time.Time
 	registry *zone.Registry
+	verified *VerifiedSignatures // nil: each signature is computed
 }
 
 // SetRegistry makes the zone resolve record handlers through reg. A nil
@@ -80,6 +81,12 @@ func (z *Zone) Handler(rr *zone.ResourceRecord) zone.RecordHandler {
 // Both ends are inclusive. With no clock set (the default, or nil) the
 // window is not checked.
 func (z *Zone) SetClock(now func() time.Time) { z.now = now }
+
+// SetVerifiedSignatures makes the zone's RRSIG checks remember in v the
+// signatures that verify, and skip the public-key computation for those v
+// holds already. The outcomes are the same as without it. With nil (the
+// default) every signature is computed.
+func (z *Zone) SetVerifiedSignatures(v *VerifiedSignatures) { z.verified = v }
 
 // NewZone constructs an empty DNSSEC zone.
 func NewZone() *Zone {

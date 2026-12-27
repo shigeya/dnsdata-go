@@ -63,6 +63,10 @@ func TestSigCheckLimit(t *testing.T) {
 		byLabel  = verifier.CutByLabel
 		bySigner = verifier.CutBySigner
 	)
+	h := buildHierarchy(t)
+	// The signatures remembered are those of all the rows before.
+	none := verifier.WithVerifiedSignatures(nil)
+	remembered := verifier.WithVerifiedSignatures(dnssec.NewVerifiedSignatures())
 	for _, tc := range []struct {
 		name    string
 		mode    verifier.CutDiscovery
@@ -101,9 +105,9 @@ func TestSigCheckLimit(t *testing.T) {
 			question{"www.example.test.", types.TypeA}, types.TypeA, 13, verifier.VerdictSecure},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			h := buildHierarchy(t)
-			for _, added := range []int{maxSigChecks - tc.own, maxSigChecks - tc.own + 1} {
-				v := hashLimitVerifier(t, h, edits{tc.at: withBadSigs(t, tc.covered, added)}, tc.mode)
+			for i, opt := range []verifier.Option{none, remembered, none, remembered} {
+				added := maxSigChecks - tc.own + i/2
+				v := hashLimitVerifier(t, h, edits{tc.at: withBadSigs(t, tc.covered, added)}, tc.mode, opt)
 				res := validate(t, v, tc.qname, tc.qtype)
 				if tc.own+added > maxSigChecks {
 					checkBeyondLimit(t, res)
@@ -155,9 +159,14 @@ func TestSigCheckLimit_KeysOfOneTag(t *testing.T) {
 	// The rest of the walk is 8 checks, and each signature by the ZSK
 	// sameTag + 1.
 	most := (maxSigChecks-8)/(sameTag+1) - 1
-	for _, added := range []int{0, most, most + 1} {
+	remembered := verifier.WithVerifiedSignatures(dnssec.NewVerifiedSignatures())
+	for i, added := range []int{0, most, most + 1, 0, most, most + 1} {
+		opt := verifier.WithVerifiedSignatures(nil)
+		if i >= 3 {
+			opt = remembered
+		}
 		v := wildcardProof{rootKSK: h.rootKSK}.verifier(t,
-			edited{newAuthority(t, h, leaf), edits{q: withBadSigs(t, types.TypeA, added)}, map[question]int{}}, verifier.CutByLabel)
+			edited{newAuthority(t, h, leaf), edits{q: withBadSigs(t, types.TypeA, added)}, map[question]int{}}, verifier.CutByLabel, opt)
 		res := validate(t, v, q.name, q.qtype)
 		if added > most {
 			checkBeyondLimit(t, res)
