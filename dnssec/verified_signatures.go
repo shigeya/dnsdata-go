@@ -43,7 +43,8 @@ const (
 // remembered. Nor is one beyond the first 4,096, which a single zone with many
 // signatures can fill, or one of more than 512 octets or by a key of more than
 // 1,027, the most that DNSSEC allows. Each of these is checked again each
-// time, with the same outcome.
+// time, with the same outcome. Validations that see a signature for the first
+// time at the same time each make the computation.
 //
 // The zero value is empty and ready to use. It is safe for concurrent use,
 // and must not be copied after its first use.
@@ -93,12 +94,14 @@ func (v *VerifiedSignatures) verifyWith(data, signature []byte) func(*DNSKey) (b
 	if v == nil || len(signature) > maxRememberedSignatureOctets {
 		return compute
 	}
-	digest := sha256.Sum256(data) // once: any number of keys can have one tag
+	// Once, as any number of keys can have one tag, and only for a key that
+	// needs it.
+	digest := sync.OnceValue(func() [sha256.Size]byte { return sha256.Sum256(data) })
 	return func(k *DNSKey) (bool, error) {
 		if len(k.KeyData) > maxRememberedKeyOctets {
 			return compute(k)
 		}
-		name := nameOfSignature(k, digest, signature)
+		name := nameOfSignature(k, digest(), signature)
 		if v.has(name) {
 			return true, nil
 		}
