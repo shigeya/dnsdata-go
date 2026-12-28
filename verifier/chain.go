@@ -466,6 +466,14 @@ func (v *Verifier) descendInto(ctx context.Context, parent *dnssec.Zone, parentN
 		result.ReasonCode = dsCheck.code
 		return d, nil
 	}
+	if _, failed := v.checkWildcard(answer, parentName, childName, types.TypeDS, result.work); failed != nil {
+		if failed.Verdict == VerdictInsecure {
+			result.InsecureReason = failed.InsecureReason
+			return descent{status: descendInsecure, code: failed.ReasonCode}, nil
+		}
+		result.BogusReason, result.ReasonCode = failed.BogusReason, failed.ReasonCode
+		return d, nil
+	}
 	if dsSetUnusable(answer, childName) {
 		result.InsecureReason = fmt.Sprintf(
 			"no DS for %s at %s has a supported algorithm and digest type", childName, parentName)

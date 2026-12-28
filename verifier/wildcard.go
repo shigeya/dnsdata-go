@@ -19,17 +19,23 @@ import (
 // result.Chain, except when the outcome is Insecure: as at a delegation,
 // the chain ends above the data that was not authenticated.
 func (v *Verifier) provenWildcard(z *dnssec.Zone, zoneName, owner string, rrtype uint16, sigs []SigCheck, result *Result) (*WildcardInfo, *hopOutcome) {
-	wc := detectWildcard(result.work.sigs.verified(z, zoneName, owner, rrtype), owner)
-	proven, reason := false, ""
-	if wc != nil {
-		var span *optOutSpan
-		if proven, reason, span = v.proveQnameNonExistence(z, zoneName, wc.NextCloser, result.work); span != nil {
-			return nil, span.outcome()
-		}
+	wc, failed := v.checkWildcard(z, zoneName, owner, rrtype, result.work)
+	if failed == nil || failed.Verdict != VerdictInsecure {
+		v.addZoneSigs(result, zoneName, sigs)
 	}
-	v.addZoneSigs(result, zoneName, sigs)
+	return wc, failed
+}
+
+// checkWildcard is provenWildcard without the steps of the chain. The DS
+// rrset of a delegation goes through it too.
+func (v *Verifier) checkWildcard(z *dnssec.Zone, zoneName, owner string, rrtype uint16, w *work) (*WildcardInfo, *hopOutcome) {
+	wc := detectWildcard(w.sigs.verified(z, zoneName, owner, rrtype), owner)
 	if wc == nil {
 		return nil, nil
+	}
+	proven, reason, span := v.proveQnameNonExistence(z, zoneName, wc.NextCloser, w)
+	if span != nil {
+		return nil, span.outcome()
 	}
 	if !proven {
 		return nil, bogusOutcome(zoneName,

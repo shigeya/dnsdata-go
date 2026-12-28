@@ -93,6 +93,7 @@ work shows as v0.4.0.
 | [UF-040](#uf-040) | In the JSON of a Result, Go and dnsdata-rs leave out a member of `evidence` without records, where dnsdata-js writes `{}`. Fixed: all write `{}` | `verifier/result.ts` | drift | fixed in Go and dnsdata-rs; dnsdata-js not affected | main | — | main |
 | [UF-041](#uf-041) | A DNSKEY with the REVOKE flag is used like any other key, against RFC 5011 §2.1. Fixed: it verifies no signature | `dnssec/sigcheck.ts` | bug (security) | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
 | [UF-042](#uf-042) | Without a usable time the validity of signatures is not checked: `WithClock(nil)` in Go, a `now` that returns an invalid `Date` in dnsdata-js. Fixed: the system clock, and Bogus | `dnssec/dnssec_zone.ts` | bug (security) | fixed in Go and dnsdata-js; dnsdata-rs not affected | main | main | — |
+| [UF-043](#uf-043) | A DS RRset expanded from a wildcard is used without the proof that RFC 4035 §5.3.4 asks for. Fixed: Bogus without it, as other answers | `verifier/chain.ts::descend_into` | bug (security) | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
 
 UF status legend:
 
@@ -961,6 +962,20 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 **Fix.** In Go, nil is the system clock, as `undefined` is in dnsdata-js. In dnsdata-js no signature verifies at an invalid `Date`, and the reason is `sig-expired`. `dnssec.Zone.SetClock(nil)` and `set_clock(null)` still mean no check, as documented.
 
 **Tracking:** fixed in Go and dnsdata-js. dnsdata-rs requires a clock, which gives a number, and its browser bindings refuse an invalid `Date`.
+
+---
+
+## UF-043
+
+### A DS RRset from a wildcard needed no proof
+
+**Source:** Go `verifier/chain.go::descendInto`; dnsdata-js `verifier/chain.ts::descend_into`; dnsdata-rs `verifier/chain.rs::descend_into`.
+
+**Problem.** An RRset expanded from a wildcard is authenticated only together with the proof that the next closer name does not exist (RFC 4035 §5.3.3, §5.3.4). Answers and aliases were checked for it (UP-006), the DS RRset of a delegation was not. RFC 4592 §4.6 calls a DS at a wildcard meaningless, so only a zone that has one is concerned.
+
+**Fix.** The DS RRset goes through the same check: Bogus (`wildcard-proof-missing`) without the proof, and Insecure (`opt-out`) when the next closer name is in an Opt-Out span. Tests: `resolver/memory/wildcard_ds_test.go`.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs.
 
 ---
 
