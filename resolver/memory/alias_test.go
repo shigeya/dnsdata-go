@@ -2,6 +2,7 @@ package memory_test
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"maps"
 	"slices"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/shigeya/dnsdata-go/dnssec/signer"
+	"github.com/shigeya/dnsdata-go/resolver"
 	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/verifier"
 	"github.com/shigeya/dnsdata-go/zone"
@@ -206,6 +208,46 @@ func TestHierarchy_EvidenceHoldsEachRecordOnce(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// UF-040: the JSON of the evidence has all three members, {} for one that
+// holds nothing, as in dnsdata-js.
+func TestHierarchy_EvidenceJSONHasEveryMember(t *testing.T) {
+	h := buildHierarchy(t)
+	signed := newVerifier(t, h, newAuthority(t, h, h.leaf), now)
+	unanswered, err := verifier.NewVerifier(verifier.WithResolver(verifier.ResolverFunc(
+		func(context.Context, string, uint16) (resolver.Response, error) { return resolver.Response{}, nil })))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for what, tc := range map[string]struct {
+		v     *verifier.Verifier
+		empty []string
+	}{
+		"the root has no DS": {signed, []string{"dses"}},
+		"no records":         {unanswered, []string{"dnskeys", "dses", "rrsigs"}},
+	} {
+		res, err := tc.v.Validate(context.Background(), ".", types.TypeSOA)
+		if res == nil {
+			t.Fatalf("%s: no Result: %v", what, err)
+		}
+		text, err := json.Marshal(res.Evidence)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var got map[string]map[string][]string
+		if err := json.Unmarshal(text, &got); err != nil {
+			t.Fatal(err)
+		}
+		if len(got) != 3 {
+			t.Errorf("%s: %s, want dnskeys, dses and rrsigs", what, text)
+		}
+		for _, member := range tc.empty {
+			if got[member] == nil || len(got[member]) != 0 {
+				t.Errorf("%s: %s is not {} in %s", what, member, text)
+			}
+		}
 	}
 }
 

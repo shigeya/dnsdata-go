@@ -289,16 +289,18 @@ type DSSummary struct {
 // string a zone file would contain). Keeping presentation form rather
 // than parsed handlers means the caller can JSON-serialise Result
 // without writing custom marshallers for every handler type.
+//
+// No map of a Result is nil: in JSON, one without records is {} (UF-040).
 type Evidence struct {
 	// DNSKEYs maps zone name → list of DNSKEY presentation values.
-	DNSKEYs map[string][]string `json:"dnskeys,omitempty"`
+	DNSKEYs map[string][]string `json:"dnskeys"`
 
 	// DSes maps zone name → list of DS presentation values.
-	DSes map[string][]string `json:"dses,omitempty"`
+	DSes map[string][]string `json:"dses"`
 
 	// RRSIGs maps "<name>/<rrtype>" → list of RRSIG presentation
 	// values, where rrtype is the type the RRSIG covers (its first
 	// field; UF-012). The composite key keeps signatures separable per
 	// rrset so consumers can re-render them in their original context.
-	RRSIGs map[string][]string `json:"rrsigs,omitempty"`
+	RRSIGs map[string][]string `json:"rrsigs"`
 }
