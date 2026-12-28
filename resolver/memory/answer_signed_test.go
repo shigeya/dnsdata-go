@@ -1,6 +1,7 @@
 package memory_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
 	"slices"
@@ -14,6 +15,7 @@ import (
 	"github.com/shigeya/dnsdata-go/resolver/memory"
 	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/verifier"
+	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
 )
 
@@ -30,6 +32,7 @@ ns A 192.0.2.1
 a A 192.0.2.10
 a A 192.0.2.11
 aaaa AAAA 2001:db8::1
+mapped AAAA ::ffff:192.0.2.1
 mx MX 65535 mail.test.
 srv SRV 1 65535 443 www.test.
 txt TXT "one word" "two"
@@ -183,6 +186,41 @@ func TestSignedAnswer_Text(t *testing.T) {
 			t.Errorf("%s: %s, no answer", tc.name, outcome(res))
 		} else if got := res.Answer.Records[0].Value; got != tc.want {
 			t.Errorf("%s: value %q, want %q", tc.name, got, tc.want)
+		}
+	}
+}
+
+// TestSignedAnswer_NamesInOctets: a signature covers the names in the RDATA
+// of an RP in lowercase (RFC 4034 §6.2), also when the record is held as the
+// octets received, and those are what the answer has, once.
+func TestSignedAnswer_NamesInOctets(t *testing.T) {
+	w := buildSignedAnswers(t)
+	q := question{"rp.test.", types.TypeRP}
+	signed := w.validate(t, w.auth, verifier.CutByLabel, q.name, q.qtype).Answer.Records[0].RData
+	upper := bytes.ToUpper(signed)
+	generic, err := zone.NewResourceRecordFromRData(q.name, 3600, types.ClassIN, q.qtype, upper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	received, err := zone.NewResourceRecordWithRData(q.name, 3600, types.ClassIN, q.qtype, wire.FormatGenericRData(upper), upper)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rr := range []*zone.ResourceRecord{generic, received} {
+		for what, e := range map[string]func([]*zone.ResourceRecord, int) []*zone.ResourceRecord{
+			"instead": func(records []*zone.ResourceRecord, _ int) []*zone.ResourceRecord {
+				return append(ofType(records, types.TypeRRSIG), rr)
+			},
+			"next to it": func(records []*zone.ResourceRecord, _ int) []*zone.ResourceRecord {
+				return append(records, rr)
+			},
+		} {
+			res := w.validate(t, edited{w.auth, edits{q: e}, map[question]int{}}, verifier.CutByLabel, q.name, q.qtype)
+			if res.Answer == nil {
+				t.Errorf("%s: %s, no answer", what, outcome(res))
+			} else if a := res.Answer.Records; len(a) != 1 || !bytes.Equal(a[0].RData, signed) {
+				t.Errorf("%s: records %+v, want one with RDATA %x", what, a, signed)
+			}
 		}
 	}
 }

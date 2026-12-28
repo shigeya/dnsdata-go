@@ -35,10 +35,21 @@ type DNSKey struct {
 }
 
 // dnskeyValueRE matches the presentation form
-// `<flags> <protocol> <algorithm> <base64 key>`. Whitespace inside the
-// base64 region, line ends too, is permitted (RFC 4034 §2.2) and stripped
-// during parsing.
-var dnskeyValueRE = regexp.MustCompile(`(?s)^(\d+)\s+(\d+)\s+(\d+)\s+(.+)$`)
+// `<flags> <protocol> <algorithm> <base64 key>`, with the algorithm read by
+// [parseAlgorithm]. Whitespace inside the base64 region, line ends too, is
+// permitted (RFC 4034 §2.2) and stripped during parsing.
+var dnskeyValueRE = regexp.MustCompile(`(?s)^(\d+)\s+(\d+)\s+(\S+)\s+(.+)$`)
+
+// parseAlgorithm reads the algorithm field of a DNSKEY, RRSIG or DS value: a
+// decimal number, or the mnemonic (RFC 4034 §2.2, §3.2 and §5.3) as
+// [types.AlgorithmToString] writes it.
+func parseAlgorithm(s string) (uint8, error) {
+	if s[0] < '0' || s[0] > '9' {
+		return types.StringToAlgorithm(s)
+	}
+	n, err := strconv.ParseUint(s, 10, 8)
+	return uint8(n), err
+}
 
 // ParseDNSKey constructs a DNSKey from RR presentation form. The parent
 // [zone.ResourceRecord] is retained so the owner name is available for
@@ -58,7 +69,7 @@ func ParseDNSKey(rr *zone.ResourceRecord, value string) (*DNSKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: DNSKEY protocol %q: %v", ErrPresentationFormat, m[2], err)
 	}
-	algorithm, err := strconv.ParseUint(m[3], 10, 8)
+	algorithm, err := parseAlgorithm(m[3])
 	if err != nil {
 		return nil, fmt.Errorf("%w: DNSKEY algorithm %q: %v", ErrPresentationFormat, m[3], err)
 	}
@@ -67,7 +78,7 @@ func ParseDNSKey(rr *zone.ResourceRecord, value string) (*DNSKey, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: DNSKEY key base64: %v", ErrPresentationFormat, err)
 	}
-	return NewDNSKey(rr, uint16(flags), uint8(protocol), uint8(algorithm), keyData), nil
+	return NewDNSKey(rr, uint16(flags), uint8(protocol), algorithm, keyData), nil
 }
 
 // NewDNSKey constructs a DNSKey directly from numeric fields. KeyData

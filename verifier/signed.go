@@ -5,6 +5,7 @@ import (
 
 	"github.com/shigeya/dnsdata-go/dnssec"
 	"github.com/shigeya/dnsdata-go/internal/dnsname"
+	"github.com/shigeya/dnsdata-go/internal/rdata"
 	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
@@ -28,7 +29,7 @@ func signedRData(z *dnssec.Zone, rr *zone.ResourceRecord) ([]byte, error) {
 	if len(body) < rdLengthOctets {
 		return nil, nil
 	}
-	return body[rdLengthOctets:], nil
+	return rdata.Canonical(rr.Type, body[rdLengthOctets:]), nil
 }
 
 // signedValue returns the presentation form of rdata, the [signedRData] of

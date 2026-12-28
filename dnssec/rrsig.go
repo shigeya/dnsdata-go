@@ -38,7 +38,7 @@ type RRSig struct {
 // signature region (group 9) may include embedded whitespace, line ends too
 // (RFC 4034 §3.2); the parser strips it before base64-decoding.
 var rrsigValueRE = regexp.MustCompile(
-	`(?s)^(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\d+)\s+(\S+)\s+(.+)$`,
+	`(?s)^(\S+)\s+(\S+)\s+(\d+)\s+(\d+)\s+(\S+)\s+(\S+)\s+(\d+)\s+(\S+)\s+(.+)$`,
 )
 
 // ParseRRSig constructs an RRSig from RR presentation form. Returns
@@ -53,7 +53,7 @@ func ParseRRSig(rr *zone.ResourceRecord, value string) (*RRSig, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: RRSIG type-covered %q: %v", ErrPresentationFormat, m[1], err)
 	}
-	algorithm, err := strconv.ParseUint(m[2], 10, 8)
+	algorithm, err := parseAlgorithm(m[2])
 	if err != nil {
 		return nil, fmt.Errorf("%w: RRSIG algorithm %q: %v", ErrPresentationFormat, m[2], err)
 	}
@@ -84,7 +84,7 @@ func ParseRRSig(rr *zone.ResourceRecord, value string) (*RRSig, error) {
 	return &RRSig{
 		rr:          rr,
 		TypeCovered: typeCovered,
-		Algorithm:   uint8(algorithm),
+		Algorithm:   algorithm,
 		Labels:      uint8(labels),
 		OriginalTTL: uint32(originalTTL),
 		Expire:      expire,

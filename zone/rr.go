@@ -192,16 +192,19 @@ func (rr *ResourceRecord) WireHeader(b *wire.Builder) error {
 // A / NS / CNAME / SOA / PTR / DNAME / MX / TXT / AAAA / SRV / CAA are used.
 //
 // A value in RFC 3597 generic form is written verbatim for any type,
-// ahead of any handler, so its octets (and hence its canonical form)
-// never pass through a re-encoding.
+// ahead of any handler, so its octets never pass through a re-encoding.
 //
 // For types without a built-in or registered encoder, a record built
 // with [NewResourceRecordWithRData] writes the octets it was received
-// as; for any other record the call is a no-op. The fallback serves the
-// types whose RDATA holds no compressible or case-folded names (TLSA,
-// SMIMEA, SVCB, HTTPS, …), so the received octets are their canonical
-// form (RFC 4034 §6.2, RFC 3597 §4); the types that hold such names
-// have built-in encoders. Returns [ErrRDataFormat] when an encoder recognises the type but the
+// as; for any other record the call is a no-op.
+//
+// The encoders write the names of the types in RFC 4034 §6.2 in
+// lowercase, but octets written as they are can hold such a name in the
+// letter case received (RP, NAPTR, AFSDB, …). The canonical form, which
+// an RRSIG covers, is made where a signature is made or checked
+// (dnssec.Zone.CreateDigestTarget).
+//
+// Returns [ErrRDataFormat] when an encoder recognises the type but the
 // value is malformed, and [ErrPresentationFormat] for malformed generic
 // RDATA.
 //
@@ -283,16 +286,12 @@ func writeWireA(b *wire.Builder, value string) error {
 func writeWireAAAA(b *wire.Builder, value string) error {
 	field := firstField(value)
 	ip := net.ParseIP(field)
-	if ip == nil || ip.To4() != nil {
-		// To4() != nil means this is a 4-byte IPv4, not an IPv6.
+	if ip == nil || !strings.Contains(field, ":") {
+		// Without a colon it is an IPv4 address, which ParseIP reads too.
 		return fmt.Errorf("%w: invalid AAAA address %q", ErrRDataFormat, value)
 	}
-	v6 := ip.To16()
-	if v6 == nil {
-		return fmt.Errorf("%w: not an IPv6 address %q", ErrRDataFormat, value)
-	}
-	b.AppendUint16(16)
-	b.AppendBytes(v6)
+	b.AppendUint16(net.IPv6len)
+	b.AppendBytes(ip.To16())
 	return nil
 }
 

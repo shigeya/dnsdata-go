@@ -33,7 +33,7 @@ type DS struct {
 // dsValueRE captures the four DS presentation-form fields. The digest
 // region (group 4) may contain whitespace, line ends too (RFC 4034 §5.3);
 // the parser strips it before hex-decoding.
-var dsValueRE = regexp.MustCompile(`(?s)^(\d+)\s+(\d+)\s+(\d+)\s+(.+)$`)
+var dsValueRE = regexp.MustCompile(`(?s)^(\d+)\s+(\S+)\s+(\d+)\s+(.+)$`)
 
 // ParseDS constructs a DS handler from RR presentation form. Returns
 // [ErrPresentationFormat] for malformed values.
@@ -46,7 +46,7 @@ func ParseDS(rr *zone.ResourceRecord, value string) (*DS, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: DS key-tag %q: %v", ErrPresentationFormat, m[1], err)
 	}
-	algorithm, err := strconv.ParseUint(m[2], 10, 8)
+	algorithm, err := parseAlgorithm(m[2])
 	if err != nil {
 		return nil, fmt.Errorf("%w: DS algorithm %q: %v", ErrPresentationFormat, m[2], err)
 	}
@@ -61,7 +61,7 @@ func ParseDS(rr *zone.ResourceRecord, value string) (*DS, error) {
 	return &DS{
 		rr:         rr,
 		KeyTag:     uint16(keyTag),
-		Algorithm:  uint8(algorithm),
+		Algorithm:  algorithm,
 		DigestType: uint8(digestType),
 		Digest:     digest,
 	}, nil

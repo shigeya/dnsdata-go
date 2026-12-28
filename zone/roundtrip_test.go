@@ -85,6 +85,56 @@ func TestRDataRoundTrip(t *testing.T) {
 	}
 }
 
+// The shared vectors of values in a spelling that RDataToString does not
+// write.
+func TestWireBody_FromText(t *testing.T) {
+	registerAllHandlers()
+	raw, err := os.ReadFile(filepath.Join("..", "testdata", "rdata_from_text.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	type vector struct {
+		Type        uint16
+		Text, RData string
+	}
+	var doc struct{ Vectors, Malformed []vector }
+	if err := json.Unmarshal(raw, &doc); err != nil {
+		t.Fatal(err)
+	}
+	if len(doc.Vectors) == 0 || len(doc.Malformed) == 0 {
+		t.Fatal("no vectors")
+	}
+	record := func(v vector) *zone.ResourceRecord {
+		rr, err := zone.NewResourceRecord("example.com.", 300, types.ClassIN, v.Type, v.Text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return rr
+	}
+	for _, v := range doc.Vectors {
+		t.Run(types.RRTypeName(v.Type)+" "+v.Text, func(t *testing.T) {
+			if got := hex.EncodeToString(wireBodyOf(t, record(v))); got != v.RData {
+				t.Errorf("encodes to %s, want %s", got, v.RData)
+			}
+		})
+	}
+	for _, v := range doc.Malformed {
+		var b wire.Builder
+		if err := record(v).WireBody(&b); err == nil {
+			t.Errorf("%s %q encodes to %x, want an error", types.RRTypeName(v.Type), v.Text, b.Clone())
+		}
+	}
+}
+
+// An IPv4-mapped address stays an IPv6 one, spelled as in dnsdata-js.
+func TestRDataToString_IPv4MappedAAAA(t *testing.T) {
+	rdata := mustHex(t, "00000000000000000000ffffc0000201")
+	got, err := wire.RDataToString(rdata, types.TypeAAAA, rdata, 0)
+	if want := "::ffff:c000:201"; err != nil || got != want {
+		t.Errorf("RDataToString = %q, %v; want %q", got, err, want)
+	}
+}
+
 func TestParseGenericRData(t *testing.T) {
 	cases := []struct {
 		in        string

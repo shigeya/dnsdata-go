@@ -86,6 +86,10 @@ work shows as v0.4.0.
 | [UF-033](#uf-033) | dnsdata-js reads malformed base64 and hexadecimal in RRSIG, DNSKEY, DS, NSEC3 and trust anchors, and does not find an RRSIG over `TYPE1`. Fixed: read as in Go | `dnssec/{rrsig,dnskey,ds,nsec3}.ts`, `verifier/chain.ts` | bug | fixed in dnsdata-js; Go and dnsdata-rs not affected | — | v0.22.0 | — |
 | [UF-034](#uf-034) | White space within the digest of a trust anchor, and line ends within a digest, key or signature given as text, are not read, against RFC 4034. Fixed: read, and an anchor that is not read is named | `dnssec/presentation.ts`, `dnssec/rrsig.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.22.0 | v0.22.0 | v0.22.0 |
 | [UF-035](#uf-035) | Letters outside ASCII whose other case is an ASCII letter are read as that letter in NSEC3 hashes and the names of SvcParamKeys. Fixed: malformed | `dnssec/nsec3.ts`, `zone/rr/svcb_rr.ts`, `types/dns_type_table.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.22.0 | v0.22.0 | v0.22.0 |
+| [UF-036](#uf-036) | The names in RDATA that is held as octets (RP, NAPTR, AFSDB, … without a handler, and any type in generic form) are not lowercased for a signature, against RFC 4034 §6.2, so an answer with an uppercase letter in such a name is Bogus. Fixed: the signed form is made of the octets by type | `dnssec/dnssec_zone.ts`, `verifier/signed.ts` | bug | fixed in Go and dnsdata-js; dnsdata-rs affected | main | main | pending |
+| [UF-037](#uf-037) | Go presents an AAAA of an IPv4-mapped address as an IPv4 address, and does not read either form back, so such an answer is an error; dnsdata-js reads no IPv6 address that ends in an IPv4 one, and reads one with two `::` | `zone/dns_zone.ts::parse_ipv6` | bug | fixed in Go and dnsdata-js; dnsdata-rs affected as Go was | main | main | pending |
+| [UF-038](#uf-038) | The algorithm of a DNSKEY, RRSIG or DS given as text is read as a number only, though RFC 4034 also allows its mnemonic | `dnssec/{dnskey,rrsig,ds}.ts` | bug | fixed in Go and dnsdata-js; dnsdata-rs affected | main | main | pending |
+| [UF-039](#uf-039) | `txt_strings` drops a BOM at the start of a character-string when the value is in generic form | `zone/generic.ts::split_character_strings` | bug | fixed in dnsdata-js; Go not affected | — | main | — |
 
 UF status legend:
 
@@ -856,6 +860,62 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 **Fix.** Only the letters of ASCII have two cases there, as in names (RFC 4343). A record with another one is now malformed. Tests: `dnssec/letter_case_test.go`, `zone/svcb_test.go`, with the same cases in every sibling.
 
 **Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.22.0.
+
+---
+
+## UF-036
+
+### Names in RDATA held as octets were signed as received
+
+**Source:** Go `dnssec/zone.go::canonicalBodies`, `verifier/signed.go::signedRData`; dnsdata-js and dnsdata-rs the same.
+
+**Problem.** The canonical form has the names of the types listed in RFC 4034 §6.2 in lowercase. The encoders write them so, but a record of a type without a decoder in `RDataToString` (RP, NAPTR, AFSDB, KX, …) is held in the generic form of RFC 3597, whose octets are written as they are, with the zone handlers registered as well. A signature over such a record with an uppercase letter in a name did not verify, and the answer was Bogus. UF-008 says that RP and NAPTR are lowercased, which held for records given as text only.
+
+**Fix.** `internal/rdata.Canonical` makes the canonical form of octets by type. It is applied where a signature is made or checked, and to `AnswerRecord.RData`, which is what the signature covers. `WireBody` still writes generic RDATA as it is. A name in compressed form is left alone. Shared vectors: `testdata/canonical_rdata.json`.
+
+**Tracking:** fixed in Go and dnsdata-js; pending in dnsdata-rs.
+
+---
+
+## UF-037
+
+### IPv4-mapped addresses in AAAA records
+
+**Source:** Go `wire/rdata.go::decodeAAAA`, `zone/rr.go::writeWireAAAA`; dnsdata-js `zone/dns_zone.ts::parse_ipv6`.
+
+**Problem.** `net.IP.String` writes the address `::ffff:192.0.2.1` as `192.0.2.1`. Go presented an AAAA record so, and did not read that back, nor `::ffff:192.0.2.1`: validating such an answer was an error, where dnsdata-js was Secure. dnsdata-js presented it as `::ffff:c000:201`, but did not read an address that ends in an IPv4 one (RFC 4291 §2.2), and read some malformed addresses that Go refuses: `1::2::3` without its last part, `::` for no group, and a group of five digits.
+
+**Fix.** Both present `::ffff:c000:201`, read every spelling of RFC 4291 §2.2, and refuse an IPv4 address in an AAAA record and the malformed ones. Shared vectors: `testdata/rdata_roundtrip.json` and `testdata/rdata_from_text.json`.
+
+**Tracking:** fixed in Go and dnsdata-js; pending in dnsdata-rs.
+
+---
+
+## UF-038
+
+### Algorithm mnemonics were not read
+
+**Source:** Go `dnssec/{dnskey,rrsig,ds}.go`; dnsdata-js and dnsdata-rs the same.
+
+**Problem.** RFC 4034 §2.2, §3.2 and §5.3 allow the algorithm as a number or as a mnemonic. `257 3 ECDSAP256SHA256 …` was malformed, so the strict reader refused a zone that has it.
+
+**Fix.** The mnemonics of `types.AlgorithmToString` are read, in the case they are written in there. Records are still written with the number. Shared vectors: `testdata/rdata_from_text.json`.
+
+**Tracking:** fixed in Go and dnsdata-js; pending in dnsdata-rs.
+
+---
+
+## UF-039
+
+### A BOM was dropped from TXT strings
+
+**Source:** dnsdata-js `zone/generic.ts::split_character_strings`.
+
+**Problem.** `TextDecoder` drops a BOM unless told not to, so `txt_strings` returned a string without it for a value in generic form, and with it for the same record in presentation form.
+
+**Fix.** The BOM is kept.
+
+**Tracking:** fixed in dnsdata-js; Go not affected.
 
 ---
 

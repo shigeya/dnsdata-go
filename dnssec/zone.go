@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/shigeya/dnsdata-go/internal/rdata"
 	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
@@ -261,6 +262,8 @@ func (z *Zone) canonicalBodies(rrset []*zone.ResourceRecord) ([][]byte, error) {
 			return nil, fmt.Errorf("%w: no encoder for %s %s (call %s, or keep the received RDATA with zone.NewResourceRecordWithRData)",
 				ErrDNSSEC, rr.Label, types.RRTypeName(rr.Type), registrationFor(rr.Type, z.Registry() != zone.DefaultRegistry()))
 		}
+		// A record held as octets is encoded with its names as received.
+		copy(body[2:], rdata.Canonical(rr.Type, body[2:]))
 		bodies = append(bodies, body)
 	}
 	// RFC 4034 §6.3: order by the RDATA alone (each body carries a

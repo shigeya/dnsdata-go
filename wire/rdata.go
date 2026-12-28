@@ -98,7 +98,11 @@ func decodeAAAA(rdata []byte) (string, error) {
 	if len(rdata) != 16 {
 		return "", fmt.Errorf("%w: AAAA rdata length %d, want 16", ErrRData, len(rdata))
 	}
-	return net.IP(rdata).To16().String(), nil
+	if net.IP(rdata).To4() != nil {
+		// String would write an IPv4-mapped address as an IPv4 one.
+		return fmt.Sprintf("::ffff:%x:%x", binary.BigEndian.Uint16(rdata[12:]), binary.BigEndian.Uint16(rdata[14:])), nil
+	}
+	return net.IP(rdata).String(), nil
 }
 
 // rdataEnd returns the offset just past rdata in msg, or [ErrRData] when
