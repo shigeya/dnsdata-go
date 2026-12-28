@@ -23,7 +23,7 @@ const (
 	SigUnsupportedAlgorithm
 	// SigNoMatchingKey: no DNSKEY at the signer name has the RRSIG's
 	// key tag and algorithm, or none of those is a zone key (the Zone
-	// Key flag set, and protocol 3), or none is accepted in the
+	// Key flag set, protocol 3, not revoked), or none is accepted in the
 	// requested [KeyVerifyMode] (e.g. in KeyModeKSK, a key that is
 	// neither trusted nor matched by a parent DS).
 	SigNoMatchingKey
@@ -70,7 +70,7 @@ type SigResult struct {
 // not at or below its signer, see [signerContains]); key lookup by
 // signer, key tag and algorithm ([Zone.FindDNSKeys]), without the keys
 // that are not zone keys (RFC 4035 §5.3.1: the Zone Key flag set, and
-// protocol 3); key mode, which keeps the candidate keys that mode accepts
+// protocol 3) or are revoked (RFC 5011 §2.1: the REVOKE flag); key mode, which keeps the candidate keys that mode accepts
 // ([SigNoMatchingKey] when none is left); signature. The signature is always checked, in every
 // mode, and verifies when it verifies under any one of the remaining
 // keys; otherwise the status and error are those of the first key.

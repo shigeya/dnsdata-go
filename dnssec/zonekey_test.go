@@ -9,9 +9,10 @@ import (
 	"github.com/shigeya/dnsdata-go/types"
 )
 
-// TestCheckRRSIG_KeyIsNotAZoneKey: a DNSKEY without the Zone Key flag, or
-// with a protocol other than 3, verifies no RRSIG in any mode, even when
-// it is trusted and its signature is good (RFC 4034 §2.1.1, §2.1.2).
+// TestCheckRRSIG_KeyIsNotAZoneKey: a DNSKEY without the Zone Key flag, with
+// a protocol other than 3, or with the REVOKE flag verifies no RRSIG in any
+// mode, even when it is trusted and its signature is good (RFC 4034 §2.1.1,
+// §2.1.2, RFC 5011 §2.1).
 func TestCheckRRSIG_KeyIsNotAZoneKey(t *testing.T) {
 	const apex, www = "zonekey.example.", "www.zonekey.example."
 	modes := []dnssec.KeyVerifyMode{dnssec.KeyModeNone, dnssec.KeyModeKSK, dnssec.KeyModeZSK, dnssec.KeyModeCSK}
@@ -28,6 +29,8 @@ func TestCheckRRSIG_KeyIsNotAZoneKey(t *testing.T) {
 		{"SEP without zone key", "3", 1, dnssec.SigNoMatchingKey},
 		{"protocol 2", "2", 257, dnssec.SigNoMatchingKey},
 		{"protocol 0", "0", 256, dnssec.SigNoMatchingKey},
+		{"revoked KSK", "3", 0x0181, dnssec.SigNoMatchingKey},
+		{"revoked ZSK", "3", 0x0180, dnssec.SigNoMatchingKey},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			f := &kskFixture{

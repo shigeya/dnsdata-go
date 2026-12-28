@@ -13,8 +13,9 @@ import (
 	"github.com/shigeya/dnsdata-go/verifier"
 )
 
-// A DNSKEY signs zone data only when its Zone Key flag is set and its
-// protocol is 3 (RFC 4034 §2.1.1, §2.1.2; RFC 4035 §5.3.1).
+// A DNSKEY signs zone data only when its Zone Key flag is set, its protocol
+// is 3 (RFC 4034 §2.1.1, §2.1.2; RFC 4035 §5.3.1), and its REVOKE flag is
+// not set (RFC 5011 §2.1).
 
 // notZoneKeys are DNSKEY forms that must not verify any RRSIG.
 var notZoneKeys = map[string]keyForm{
@@ -22,6 +23,8 @@ var notZoneKeys = map[string]keyForm{
 	"SEP without zone key": {1, 3},
 	"protocol 2":           {257, 2},
 	"protocol 0":           {256, 0},
+	"revoked KSK":          {0x0181, 3},
+	"revoked ZSK":          {0x0180, 3},
 }
 
 // zoneKeyChain is root → com. → example.com. with www.example.com./A,
@@ -83,6 +86,29 @@ func TestValidate_SecondKeyIsNotAZoneKey(t *testing.T) {
 		c := secondKeyChain(t, keyForm{256, 3}, other)
 		wantSecure(t, c.validate(t, c.responses(), other))
 	})
+}
+
+// TestValidate_RevokedKeySignsTheKeys: a zone that revokes a key signs its
+// DNSKEY rrset with that key as well (RFC 5011 §2.1). The signature by the
+// other one is enough.
+func TestValidate_RevokedKeySignsTheKeys(t *testing.T) {
+	const apex = "example.com."
+	c := secondKeyChain(t, keyForm{0x0181, 3}, "evil.example.com.")
+	for _, rr := range c.leaf.z.FindRRSet(apex, types.TypeDNSKEY) {
+		k := rr.Handler().(*dnssec.DNSKey)
+		if k.Flags != 0x0181 {
+			continue
+		}
+		sig, err := c.leaf.z.SignRR(apex, 3600, types.TypeDNSKEY, k, c.inception, c.expire)
+		if err != nil {
+			t.Fatal(err)
+		}
+		c.leaf.z.AddRR(sig)
+	}
+	if n := len(c.leaf.z.FindRRSIGs(apex, types.TypeDNSKEY, "")); n < 2 {
+		t.Fatalf("%d RRSIGs over the DNSKEY rrset, want one by each key", n)
+	}
+	wantSecure(t, c.validate(t, c.responses(), "www.example.com."))
 }
 
 // secondKeyChain is the chain of newKeyAuthChain with a second key of the
