@@ -44,8 +44,12 @@ func WithTrustAnchors(a *dnssec.RootAnchors) Option {
 
 // WithClock overrides the source of "now" used to compare against
 // RRSIG inception / expire windows. Tests freeze time; production
-// callers normally do not need this option.
+// callers normally do not need this option. nil stands for the system
+// clock, as without the option.
 func WithClock(now func() time.Time) Option {
+	if now == nil {
+		now = time.Now
+	}
 	return func(v *Verifier) { v.now = now }
 }
 

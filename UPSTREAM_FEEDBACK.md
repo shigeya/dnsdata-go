@@ -91,6 +91,8 @@ work shows as v0.4.0.
 | [UF-038](#uf-038) | The algorithm of a DNSKEY, RRSIG or DS given as text is read as a number only, though RFC 4034 also allows its mnemonic | `dnssec/{dnskey,rrsig,ds}.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
 | [UF-039](#uf-039) | `txt_strings` drops a BOM at the start of a character-string when the value is in generic form | `zone/generic.ts::split_character_strings` | bug | fixed in dnsdata-js; Go not affected | — | main | — |
 | [UF-040](#uf-040) | In the JSON of a Result, Go and dnsdata-rs leave out a member of `evidence` without records, where dnsdata-js writes `{}`. Fixed: all write `{}` | `verifier/result.ts` | drift | fixed in Go and dnsdata-rs; dnsdata-js not affected | main | — | main |
+| [UF-041](#uf-041) | A DNSKEY with the REVOKE flag is used like any other key, against RFC 5011 §2.1. Fixed: it verifies no signature | `dnssec/sigcheck.ts` | bug (security) | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
+| [UF-042](#uf-042) | Without a usable time the validity of signatures is not checked: `WithClock(nil)` in Go, a `now` that returns an invalid `Date` in dnsdata-js. Fixed: the system clock, and Bogus | `dnssec/dnssec_zone.ts` | bug (security) | fixed in Go and dnsdata-js; dnsdata-rs not affected | main | main | — |
 
 UF status legend:
 
@@ -931,6 +933,34 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 **Fix.** `dnskeys`, `dses` and `rrsigs` are always there, `{}` without records. The rest of the JSON does not change.
 
 **Tracking:** fixed in Go and dnsdata-rs; dnsdata-js not affected.
+
+---
+
+## UF-041
+
+### A revoked DNSKEY was used
+
+**Source:** Go `dnssec/dnskey.go::signsZoneData`; dnsdata-js `dnssec/sigcheck.ts::signs_zone_data`; dnsdata-rs `dnssec/dnskey.rs`.
+
+**Problem.** RFC 5011 §2.1 forbids the use of a key whose REVOKE flag is set for anything but its own revocation. The flag was not looked at. Following trust anchors as they change (RFC 5011) stays out of scope; this is about the keys of any zone.
+
+**Fix.** Such a key verifies no signature, as one without the Zone Key flag: the reason is `no-matching-key` when no other key signs. A zone in the middle of a revocation, whose DNSKEY RRset both keys sign, stays Secure. The keys are listed in the Result as before.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs.
+
+---
+
+## UF-042
+
+### Signatures were not checked against the time without a usable clock
+
+**Source:** Go `verifier/verifier.go::WithClock`; dnsdata-js `dnssec/dnssec_zone.ts::validity_status`.
+
+**Problem.** `WithClock(nil)` turned the check of the validity period off, and so did, in dnsdata-js, a `now` that returns an invalid `Date`. Neither was documented, and nothing said so.
+
+**Fix.** In Go, nil is the system clock, as `undefined` is in dnsdata-js. In dnsdata-js no signature verifies at an invalid `Date`, and the reason is `sig-expired`. `dnssec.Zone.SetClock(nil)` and `set_clock(null)` still mean no check, as documented.
+
+**Tracking:** fixed in Go and dnsdata-js. dnsdata-rs requires a clock, which gives a number, and its browser bindings refuse an invalid `Date`.
 
 ---
 
