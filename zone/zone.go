@@ -125,7 +125,7 @@ var (
 // strict mode is tracked as a follow-up in DESIGN.md.
 func (z *Zone) ReadString(text string) error {
 	lines := strings.Split(text, "\n")
-	var continuation string
+	var continuation strings.Builder // the lines since an open parenthesis
 	var prevLabel, origin string
 	var defaultTTL uint32
 
@@ -148,22 +148,22 @@ func (z *Zone) ReadString(text string) error {
 			continue
 		}
 
-		if continuation != "" {
+		if continuation.Len() > 0 {
 			if m := closeParenRE.FindStringSubmatch(line); m != nil {
-				continuation += " " + strings.TrimSpace(m[1])
+				continuation.WriteString(" " + strings.TrimSpace(m[1]))
 				if tail := strings.TrimSpace(m[2]); tail != "" {
-					continuation += " " + tail
+					continuation.WriteString(" " + tail)
 				}
-				line = continuation
-				continuation = ""
+				line = continuation.String()
+				continuation.Reset()
 			} else {
-				continuation += " " + strings.TrimSpace(line)
+				continuation.WriteString(" " + strings.TrimSpace(line))
 				continue
 			}
 		} else if m := openParenRE.FindStringSubmatch(line); m != nil {
-			continuation = strings.TrimSpace(m[1])
+			continuation.WriteString(strings.TrimSpace(m[1]))
 			if tail := strings.TrimSpace(m[2]); tail != "" {
-				continuation += " " + tail
+				continuation.WriteString(" " + tail)
 			}
 			continue
 		}

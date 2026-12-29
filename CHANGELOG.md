@@ -26,6 +26,8 @@ this project adheres to [Semantic Versioning](https://semver.org/).
   and read back (UF-037).
 - The algorithm of a DNSKEY, RRSIG or DS given as text may be its mnemonic
   (UF-038).
+- The time `Zone.ReadString` and `Zone.ReadStringStrict` take grows with the
+  length of a large zone text, and no faster (UF-044).
 
 ### Changed
 

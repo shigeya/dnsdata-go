@@ -94,6 +94,7 @@ work shows as v0.4.0.
 | [UF-041](#uf-041) | A DNSKEY with the REVOKE flag is used like any other key, against RFC 5011 §2.1. Fixed: it verifies no signature | `dnssec/sigcheck.ts` | bug (security) | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
 | [UF-042](#uf-042) | Without a usable time the validity of signatures is not checked: `WithClock(nil)` in Go, a `now` that returns an invalid `Date` in dnsdata-js. Fixed: the system clock, and a `TypeError` | `dnssec/dnssec_zone.ts` | bug (security) | fixed in Go and dnsdata-js; dnsdata-rs not affected | main | main | — |
 | [UF-043](#uf-043) | A DS RRset expanded from a wildcard is used without the proof that RFC 4035 §5.3.4 asks for. Fixed: Bogus without it, as other answers | `verifier/chain.ts::descend_into` | bug (security) | fixed in Go, dnsdata-js and dnsdata-rs | main | main | main |
+| [UF-044](#uf-044) | The time to read a large zone text grows faster than its length. Fixed: it grows with the length | `zone/dns_zone.ts::read_string` | bug (performance) | fixed in Go and dnsdata-js; dnsdata-rs not affected | main | main | — |
 
 UF status legend:
 
@@ -976,6 +977,20 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 **Fix.** The DS RRset goes through the same check: Bogus (`wildcard-proof-missing`) without the proof, and Insecure (`opt-out`) when the next closer name is in an Opt-Out span. Tests: `resolver/memory/wildcard_ds_test.go`.
 
 **Tracking:** fixed in Go, dnsdata-js and dnsdata-rs.
+
+---
+
+## UF-044
+
+### Reading a large zone took longer than its length calls for
+
+**Source:** Go `zone/zone.go::ReadString`, `zone/strict.go::strictLogicalLines`; dnsdata-js `zone/dns_zone.ts::read_string`.
+
+**Problem.** Some large zone texts took far more time to read than others of the same length. Only the readers of zone text are concerned, not the answers of a resolver.
+
+**Fix.** The time grows with the length. The records read are the same. Tests: `zone/large_test.go`, dnsdata-js `tests/zone/large.spec.ts`.
+
+**Tracking:** fixed in Go and dnsdata-js; dnsdata-rs not affected.
 
 ---
 

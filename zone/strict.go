@@ -78,6 +78,7 @@ type logicalLine struct {
 func strictLogicalLines(text string) ([]logicalLine, error) {
 	var out []logicalLine
 	var cur *logicalLine
+	var joined strings.Builder // the text of cur
 	depth := 0
 	for i, raw := range strings.Split(text, "\n") {
 		body, d, err := stripStrictLine(raw, depth)
@@ -91,15 +92,16 @@ func strictLogicalLines(text string) ([]logicalLine, error) {
 			}
 			cur = &logicalLine{num: i + 1, inherits: raw[0] == ' ' || raw[0] == '\t'}
 		}
-		cur.text += " " + body
+		joined.WriteString(" " + body)
 		if depth == 0 {
-			cur.text = strings.TrimSpace(cur.text)
+			cur.text = strings.TrimSpace(joined.String())
 			out = append(out, *cur)
 			cur = nil
+			joined.Reset()
 		}
 	}
 	if cur != nil {
-		return nil, &ParseError{Line: cur.num, Text: cur.text,
+		return nil, &ParseError{Line: cur.num, Text: joined.String(),
 			Err: fmt.Errorf("%w: unclosed parenthesis", ErrPresentationFormat)}
 	}
 	return out, nil
