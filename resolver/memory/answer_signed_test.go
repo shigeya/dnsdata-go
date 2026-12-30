@@ -233,7 +233,6 @@ func TestSignedAnswer_Names(t *testing.T) {
 	for _, tc := range []struct{ owner, signer, wantOwner, wantSigner string }{
 		{"A.Test.", "Test.", "A.Test.", "Test."},
 		{`\097.test.`, `te\115t.`, "a.test.", "test."},
-		{"a..test.", "test..", "a.test.", "test."},
 	} {
 		q := question{"a.test.", types.TypeA}
 		e := edits{q: func(records []*zone.ResourceRecord, _ int) []*zone.ResourceRecord {

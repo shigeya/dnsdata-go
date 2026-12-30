@@ -288,7 +288,10 @@ func (s *canonicalRRSet) digestTarget(rrsig *RRSig) ([]byte, error) {
 	// name) and signs with that owner instead.
 	digestOwner := s.first.Label
 	if expected := LabelCount(s.name); int(rrsig.Labels) < expected {
-		digestOwner = "*." + LastNLabels(s.name, int(rrsig.Labels))
+		digestOwner = "*."
+		if parent := LastNLabels(s.name, int(rrsig.Labels)); parent != "." {
+			digestOwner += parent
+		}
 	}
 
 	headerBytes, err := wireHeaderForOwner(digestOwner, s.first.Type, s.first.Class)

@@ -2,11 +2,14 @@ package zone
 
 import (
 	"fmt"
+	"math"
 	"net"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
+	"unicode"
 
 	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/wire"
@@ -70,7 +73,8 @@ func NewResourceRecordWithRData(label string, ttl uint32, class, rrtype any, val
 // rrtype may be either numeric ([types.ClassIN], [types.TypeA], …) or
 // their mnemonic strings ("IN", "A", …).
 //
-// Returns [ErrPresentationFormat] if a mnemonic class or type is unknown.
+// Returns [ErrPresentationFormat] if a mnemonic class or type is unknown, or
+// a numeric one does not fit in 16 bits.
 func NewResourceRecord(label string, ttl uint32, class, rrtype any, value string) (*ResourceRecord, error) {
 	c, err := coerceClass(class)
 	if err != nil {
@@ -100,9 +104,18 @@ func coerceClass(v any) (uint16, error) {
 	case uint16:
 		return x, nil
 	case int:
-		return uint16(x), nil
+		return intCode(x, "class")
 	}
 	return 0, fmt.Errorf("%w: unsupported class type %T", ErrPresentationFormat, v)
+}
+
+// intCode returns x as the 16-bit code named what. One out of range is
+// [ErrPresentationFormat]; its low 16 bits are another code.
+func intCode(x int, what string) (uint16, error) {
+	if x < 0 || x > math.MaxUint16 {
+		return 0, fmt.Errorf("%w: %s %d is not a number of 16 bits", ErrPresentationFormat, what, x)
+	}
+	return uint16(x), nil
 }
 
 func coerceType(v any) (uint16, error) {
@@ -116,7 +129,7 @@ func coerceType(v any) (uint16, error) {
 	case uint16:
 		return x, nil
 	case int:
-		return uint16(x), nil
+		return intCode(x, "type")
 	}
 	return 0, fmt.Errorf("%w: unsupported type %T", ErrPresentationFormat, v)
 }
@@ -270,17 +283,22 @@ func (rr *ResourceRecord) String() string {
 // --------------------------------------------------------------------
 
 func writeWireA(b *wire.Builder, value string) error {
-	ip := net.ParseIP(strings.TrimSpace(value))
-	if ip == nil {
-		return fmt.Errorf("%w: invalid A address %q", ErrRDataFormat, value)
-	}
-	v4 := ip.To4()
+	v4 := parseIPv4(strings.TrimSpace(value))
 	if v4 == nil {
-		return fmt.Errorf("%w: not an IPv4 address %q", ErrRDataFormat, value)
+		return fmt.Errorf("%w: invalid A address %q", ErrRDataFormat, value)
 	}
 	b.AppendUint16(4)
 	b.AppendBytes(v4)
 	return nil
+}
+
+// parseIPv4 returns the octets of an IPv4 address in dotted decimal, or nil.
+// An IPv4-mapped IPv6 address, which [net.IP.To4] takes for one, is none.
+func parseIPv4(s string) net.IP {
+	if strings.Contains(s, ":") {
+		return nil
+	}
+	return net.ParseIP(s).To4()
 }
 
 func writeWireAAAA(b *wire.Builder, value string) error {
@@ -312,7 +330,7 @@ func writeWireSingleName(b *wire.Builder, value string) error {
 	return nil
 }
 
-var soaRE = regexp.MustCompile(`^(\S+)\s+(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)`)
+var soaRE = regexp.MustCompile(`^(\S+)\s+(\S+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)(?:\s|$)`)
 
 func writeWireSOA(b *wire.Builder, value string) error {
 	m := soaRE.FindStringSubmatch(value)
@@ -327,21 +345,33 @@ func writeWireSOA(b *wire.Builder, value string) error {
 	if err != nil {
 		return fmt.Errorf("%w: SOA rname: %v", ErrRDataFormat, err)
 	}
-	serial, _ := strconv.ParseUint(m[3], 10, 32)
-	refresh, _ := strconv.ParseUint(m[4], 10, 32)
-	retry, _ := strconv.ParseUint(m[5], 10, 32)
-	expire, _ := strconv.ParseUint(m[6], 10, 32)
-	minimum, _ := strconv.ParseUint(m[7], 10, 32)
-	rdlen := len(mname) + len(rname) + 4*5
+	numbers, err := rdataUints(m[3:], 32, "SOA serial", "SOA refresh", "SOA retry", "SOA expire", "SOA minimum")
+	if err != nil {
+		return err
+	}
+	rdlen := len(mname) + len(rname) + 4*len(numbers)
 	b.AppendUint16(uint16(rdlen))
 	b.AppendBytes(mname)
 	b.AppendBytes(rname)
-	b.AppendUint32(uint32(serial))
-	b.AppendUint32(uint32(refresh))
-	b.AppendUint32(uint32(retry))
-	b.AppendUint32(uint32(expire))
-	b.AppendUint32(uint32(minimum))
+	for _, n := range numbers {
+		b.AppendUint32(uint32(n))
+	}
 	return nil
+}
+
+// rdataUints reads digits as the fields of the given width named what. A
+// number that the field does not hold is [ErrRDataFormat]: it would be
+// written as another one (UF-049).
+func rdataUints(digits []string, bits int, what ...string) ([]uint64, error) {
+	numbers := make([]uint64, len(what))
+	for i, name := range what {
+		n, err := strconv.ParseUint(digits[i], 10, bits)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %s %q is not a number of %d bits", ErrRDataFormat, name, digits[i], bits)
+		}
+		numbers[i] = n
+	}
+	return numbers, nil
 }
 
 var mxRE = regexp.MustCompile(`^(\d+)\s+(\S+)`)
@@ -351,13 +381,16 @@ func writeWireMX(b *wire.Builder, value string) error {
 	if m == nil {
 		return fmt.Errorf("%w: malformed MX rdata %q", ErrRDataFormat, value)
 	}
-	pref, _ := strconv.ParseUint(m[1], 10, 16)
+	numbers, err := rdataUints(m[1:], 16, "MX preference")
+	if err != nil {
+		return err
+	}
 	exch, err := wire.DomainNameToWire(m[2])
 	if err != nil {
 		return fmt.Errorf("%w: MX exchange: %v", ErrRDataFormat, err)
 	}
 	b.AppendUint16(uint16(2 + len(exch)))
-	b.AppendUint16(uint16(pref))
+	b.AppendUint16(uint16(numbers[0]))
 	b.AppendBytes(exch)
 	return nil
 }
@@ -369,17 +402,18 @@ func writeWireSRV(b *wire.Builder, value string) error {
 	if m == nil {
 		return fmt.Errorf("%w: malformed SRV rdata %q", ErrRDataFormat, value)
 	}
-	prio, _ := strconv.ParseUint(m[1], 10, 16)
-	wt, _ := strconv.ParseUint(m[2], 10, 16)
-	port, _ := strconv.ParseUint(m[3], 10, 16)
+	numbers, err := rdataUints(m[1:], 16, "SRV priority", "SRV weight", "SRV port")
+	if err != nil {
+		return err
+	}
 	target, err := wire.DomainNameToWire(m[4])
 	if err != nil {
 		return fmt.Errorf("%w: SRV target: %v", ErrRDataFormat, err)
 	}
 	b.AppendUint16(uint16(6 + len(target)))
-	b.AppendUint16(uint16(prio))
-	b.AppendUint16(uint16(wt))
-	b.AppendUint16(uint16(port))
+	for _, n := range numbers {
+		b.AppendUint16(uint16(n))
+	}
 	b.AppendBytes(target)
 	return nil
 }
@@ -393,8 +427,14 @@ func writeWireCAA(b *wire.Builder, value string) error {
 	if m == nil {
 		return fmt.Errorf("%w: malformed CAA rdata %q", ErrRDataFormat, value)
 	}
-	flags, _ := strconv.ParseUint(m[1], 10, 8)
+	flags, err := rdataUints(m[1:], 8, "CAA flags")
+	if err != nil {
+		return err
+	}
 	tag := []byte(m[2])
+	if slices.ContainsFunc(tag, func(c byte) bool { return c > unicode.MaxASCII }) {
+		return fmt.Errorf("%w: CAA tag %q has a character outside ASCII", ErrRDataFormat, m[2])
+	}
 	strs, err := parseTXTValue(m[3])
 	if err != nil {
 		return err
@@ -404,7 +444,7 @@ func writeWireCAA(b *wire.Builder, value string) error {
 	}
 	val := []byte(strs[0])
 	b.AppendUint16(uint16(2 + len(tag) + len(val)))
-	b.AppendUint8(uint8(flags))
+	b.AppendUint8(uint8(flags[0]))
 	b.AppendUint8(uint8(len(tag)))
 	b.AppendBytes(tag)
 	b.AppendBytes(val)

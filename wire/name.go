@@ -12,6 +12,13 @@ var (
 	ErrNameTooLong  = errors.New("dns name exceeds 255 octets")
 	ErrTruncated    = errors.New("dns name wire data truncated")
 	ErrCompressed   = errors.New("dns name uses compression pointer")
+	// ErrEmptyLabel reports a name such as "a..b." or ".a."; only the
+	// root, ".", has an empty label.
+	ErrEmptyLabel = errors.New("dns name has an empty label")
+	// ErrNotASCII reports a character outside ASCII in a name. An octet
+	// above 127 is written \DDD (RFC 1035 §5.1), and an internationalized
+	// domain name with A-labels ("xn--...", RFC 5890).
+	ErrNotASCII = errors.New("dns name has a character outside ASCII")
 )
 
 // DomainNameToWire encodes a textual domain name into uncompressed DNS
@@ -21,8 +28,9 @@ var (
 // ASCII uppercase letters are lowercased per RFC 4034 §6.2; all other
 // bytes are copied verbatim.
 //
-// Returns [ErrLabelTooLong] if any label exceeds 63 octets and
-// [ErrNameTooLong] if the encoded form would exceed 255 octets.
+// Returns [ErrLabelTooLong] if any label exceeds 63 octets,
+// [ErrNameTooLong] if the encoded form would exceed 255 octets,
+// [ErrBadEscape], [ErrEmptyLabel] or [ErrNotASCII].
 func DomainNameToWire(name string) ([]byte, error) {
 	return domainNameToWire(name, asciiToLower)
 }
@@ -54,8 +62,13 @@ func domainNameToWire(name string, fold func(byte) byte) ([]byte, error) {
 				if c, i, err = unescapeAt(name, i-1); err != nil {
 					return nil, err
 				}
+			} else if c > maxASCII {
+				return nil, fmt.Errorf("%w: %q", ErrNotASCII, name)
 			}
 			label = append(label, fold(c))
+		}
+		if len(label) == 0 && l > 1 {
+			return nil, fmt.Errorf("%w: %q", ErrEmptyLabel, name)
 		}
 		if len(label) != 0 {
 			if len(label) > maxLabelLen {

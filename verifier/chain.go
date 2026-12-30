@@ -43,6 +43,9 @@ func (v *Verifier) Validate(ctx context.Context, qname string, qtype uint16) (*R
 	if qname == "" {
 		return nil, fmt.Errorf("%w: qname is empty", ErrInvalidQName)
 	}
+	if _, err := wire.DomainNameToWire(strings.TrimSpace(qname)); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrInvalidQName, err)
+	}
 	result := &Result{
 		Verdict:  VerdictIndeterminate,
 		Evidence: Evidence{DNSKEYs: map[string][]string{}, DSes: map[string][]string{}, RRSIGs: map[string][]string{}},

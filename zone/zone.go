@@ -116,13 +116,27 @@ var (
 	defTTLNoClsRE = regexp.MustCompile(`^(\S+)\s+(\S+)\s+(.*)$`)
 )
 
+// parseTTL reads the digits of a TTL. One that does not fit in its 32 bits is
+// not taken for the largest that does (UF-049): the result is 0 and false.
+func parseTTL(digits string) (uint32, bool) {
+	n, err := strconv.ParseUint(digits, 10, 32)
+	if err != nil {
+		return 0, false
+	}
+	return uint32(n), true
+}
+
 // ReadString parses RFC 1035 master-file text and inserts each RR found.
 // Supports the `$ORIGIN`, `$TTL` directives, parenthesised continuations,
 // `;` comments, leading-whitespace label inheritance, and implicit class
 // (`IN`) — matching dnsdata-js's `read_string`.
 //
-// On a malformed line ReadString silently skips it (TS parity); future
-// strict mode is tracked as a follow-up in DESIGN.md.
+// Lines end in LF or CR LF.
+//
+// ReadString silently skips a line that it cannot turn into a record, such
+// as one with an unknown type or a TTL out of range. After a `$TTL` out of
+// range, that is every line without a TTL of its own.
+// [Zone.ReadStringStrict] reports such a line instead.
 func (z *Zone) ReadString(text string) error {
 	lines := strings.Split(text, "\n")
 	var continuation strings.Builder // the lines since an open parenthesis
@@ -139,11 +153,14 @@ func (z *Zone) ReadString(text string) error {
 		if wire.IsFullyQualified(name) { // `a\.` is relative (UF-014)
 			return name
 		}
+		if origin == "." {
+			return name + "."
+		}
 		return name + "." + origin
 	}
 
 	for _, raw := range lines {
-		line := commentRE.ReplaceAllString(raw, "")
+		line := commentRE.ReplaceAllString(strings.TrimSuffix(raw, "\r"), "") // UF-047
 		if blankLineRE.MatchString(line) {
 			continue
 		}
@@ -173,8 +190,7 @@ func (z *Zone) ReadString(text string) error {
 			continue
 		}
 		if m := ttlDirRE.FindStringSubmatch(line); m != nil {
-			n, _ := strconv.ParseUint(m[1], 10, 32)
-			defaultTTL = uint32(n)
+			defaultTTL, _ = parseTTL(m[1]) // out of range: none
 			continue
 		}
 
@@ -183,16 +199,18 @@ func (z *Zone) ReadString(text string) error {
 		}
 
 		if m := withClassRE.FindStringSubmatch(line); m != nil {
-			ttl, _ := strconv.ParseUint(m[2], 10, 32)
-			if _, err := z.AddRRFromParts(qualify(m[1]), uint32(ttl), m[3], m[4], m[5]); err == nil {
-				prevLabel = m[1]
+			if ttl, ok := parseTTL(m[2]); ok {
+				if _, err := z.AddRRFromParts(qualify(m[1]), ttl, m[3], m[4], m[5]); err == nil {
+					prevLabel = m[1]
+				}
 			}
 			continue
 		}
 		if m := noClassRE.FindStringSubmatch(line); m != nil {
-			ttl, _ := strconv.ParseUint(m[2], 10, 32)
-			if _, err := z.AddRRFromParts(qualify(m[1]), uint32(ttl), "IN", m[3], m[4]); err == nil {
-				prevLabel = m[1]
+			if ttl, ok := parseTTL(m[2]); ok {
+				if _, err := z.AddRRFromParts(qualify(m[1]), ttl, "IN", m[3], m[4]); err == nil {
+					prevLabel = m[1]
+				}
 			}
 			continue
 		}

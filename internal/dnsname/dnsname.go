@@ -16,13 +16,11 @@ import (
 
 // Canonical returns the canonical spelling of name: fully qualified, ASCII
 // letters in lower case, and each octet written as it is or as the escape
-// a name read off the wire gets (RFC 1035 §5.1). Empty labels, which the
-// wire form cannot hold, are dropped as [wire.DomainNameToWire] drops
-// them; "" is the root.
+// a name read off the wire gets (RFC 1035 §5.1); "" is the root.
 //
-// A name with no wire form (a malformed escape, a label or a name that is
-// too long) is returned with its ASCII letters in lower case and a final
-// dot. It equals no well-formed name.
+// A name with no wire form (a malformed escape, an empty label, a character
+// outside ASCII, a label or a name that is too long) is returned with its
+// ASCII letters in lower case and a final dot. It equals no well-formed name.
 func Canonical(name string) string {
 	if isCanonical(name) {
 		return name

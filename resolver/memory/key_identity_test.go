@@ -14,6 +14,7 @@ import (
 	"github.com/shigeya/dnsdata-go/resolver/memory"
 	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/verifier"
+	"github.com/shigeya/dnsdata-go/wire"
 	"github.com/shigeya/dnsdata-go/zone"
 )
 
@@ -193,6 +194,13 @@ func adding(extra ...*zone.ResourceRecord) func([]*zone.ResourceRecord, int) []*
 	return func(records []*zone.ResourceRecord, _ int) []*zone.ResourceRecord { return append(records, extra...) }
 }
 
+// canSign reports whether an RRSIG can name signer: it has a wire form, and
+// no white space in front.
+func canSign(signer string) bool {
+	_, err := wire.DomainNameToWire(signer)
+	return err == nil && !strings.HasPrefix(signer, " ")
+}
+
 // replacing returns an edit that answers with records only.
 func replacing(records ...*zone.ResourceRecord) func([]*zone.ResourceRecord, int) []*zone.ResourceRecord {
 	return func([]*zone.ResourceRecord, int) []*zone.ResourceRecord { return records }
@@ -229,8 +237,8 @@ func TestKeyIdentity_AddedKeyIsNotUsed(t *testing.T) {
 	for spelling, owner := range spellings(identityZone) {
 		keyRR, key := outsider(t, owner)
 		for _, signerName := range []string{owner, identityZone} {
-			if strings.HasPrefix(signerName, " ") {
-				continue // no RRSIG value can name it
+			if !canSign(signerName) || !canSign(owner) {
+				continue
 			}
 			answer := func(rr *zone.ResourceRecord) func([]*zone.ResourceRecord, int) []*zone.ResourceRecord {
 				return replacing(rr, signedBy(t, key, signerName, rr))
@@ -268,7 +276,7 @@ func TestKeyIdentity_AddedDSIsNotUsed(t *testing.T) {
 	w := buildIdentityZones(t, nil)
 	digest := ds(t, fixedKey(t, identityZone, outsiderSeed, signer.FlagsKSK))
 	for spelling, owner := range spellings(identityZone) {
-		if strings.HasPrefix(owner, " ") {
+		if !canSign(owner) {
 			continue
 		}
 		variantKey, key := outsider(t, owner)

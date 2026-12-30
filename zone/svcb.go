@@ -302,13 +302,9 @@ func encodeSvcIPv4Hint(value string) ([]byte, error) {
 	parts := strings.Split(value, ",")
 	out := make([]byte, 0, 4*len(parts))
 	for _, p := range parts {
-		ip := net.ParseIP(strings.TrimSpace(p))
-		if ip == nil {
-			return nil, fmt.Errorf("ipv4hint %q: invalid", p)
-		}
-		v4 := ip.To4()
+		v4 := parseIPv4(strings.TrimSpace(p))
 		if v4 == nil {
-			return nil, fmt.Errorf("ipv4hint %q: not IPv4", p)
+			return nil, fmt.Errorf("ipv4hint %q: not an IPv4 address", p)
 		}
 		out = append(out, v4...)
 	}

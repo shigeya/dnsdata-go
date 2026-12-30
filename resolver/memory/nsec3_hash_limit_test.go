@@ -134,8 +134,8 @@ func TestNSEC3HashLimit_OptOutFoundFirst(t *testing.T) {
 // longestName returns a name of the most labels a name can have in
 // example.test., with branch as the one above the zone's apex.
 func longestName(branch string) string {
-	const labels = (255 - len("\x07example\x04test\x00")) / len("\x01a")
-	return strings.Repeat("a.", labels-1) + branch + ".example.test."
+	labels := (255 - len("\x07example\x04test\x00") - len(branch+".")) / len("\x01a")
+	return strings.Repeat("a.", labels) + branch + ".example.test."
 }
 
 // Aliases up to the limit of hops, each at a name of the most labels and

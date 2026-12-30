@@ -18,6 +18,7 @@ const (
 	printableMax = 0x7e
 	escapeDigits = 3
 	maxOctet     = 255
+	maxASCII     = 0x7f
 )
 
 // appendEscapedLabel writes label in presentation form (RFC 1035 §5.1,
@@ -42,6 +43,9 @@ func appendEscapedLabel(b *strings.Builder, label []byte) {
 func unescapeAt(name string, i int) (byte, int, error) {
 	if i+1 >= len(name) {
 		return 0, 0, fmt.Errorf("%w: backslash at the end of %q", ErrBadEscape, name)
+	}
+	if name[i+1] > maxASCII {
+		return 0, 0, fmt.Errorf("%w: %q", ErrNotASCII, name)
 	}
 	if !isDigit(name[i+1]) {
 		return name[i+1], i + 2, nil

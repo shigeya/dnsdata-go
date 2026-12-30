@@ -2,6 +2,7 @@ package verifier_test
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"testing"
 	"time"
@@ -75,14 +76,18 @@ func TestNormalizeQName_Surfaces(t *testing.T) {
 	}
 }
 
-// TestValidate_EmptyQName surfaces the early-return ErrInvalidQName
-// path.
-func TestValidate_EmptyQName(t *testing.T) {
+// TestValidate_InvalidQName: a name without a wire form is an error before
+// any query.
+func TestValidate_InvalidQName(t *testing.T) {
 	resolver, anchors := buildChain(t)
 	v, _ := verifier.NewVerifier(verifier.WithResolver(resolver), verifier.WithTrustAnchors(anchors))
-	_, err := v.Validate(context.Background(), "", types.TypeA)
-	if err == nil {
-		t.Fatal("Validate('') = nil err")
+	for _, qname := range []string{
+		"", "a..example.com.", ".example.com.", "example.com..", "b\u00fccher.example.",
+		`a\999.example.`, strings.Repeat("a", 64) + ".example.", strings.Repeat("a.", 128),
+	} {
+		if _, err := v.Validate(context.Background(), qname, types.TypeA); !errors.Is(err, verifier.ErrInvalidQName) {
+			t.Errorf("Validate(%q): %v, want ErrInvalidQName", qname, err)
+		}
 	}
 }
 

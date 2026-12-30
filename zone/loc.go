@@ -1,8 +1,10 @@
 package zone
 
 import (
+	"errors"
 	"fmt"
 	"math"
+	"regexp"
 	"strconv"
 	"strings"
 
@@ -39,8 +41,11 @@ type LOC struct {
 }
 
 const (
-	locEquator   uint32 = 1 << 31  // 2^31 — origin of LAT / LON axes
-	locAltOffset int64  = 10000000 // 100,000 m in centimetres
+	locEquator   = 1 << 31  // 2^31 — origin of LAT / LON axes
+	locAltOffset = 10000000 // 100,000 m in centimetres
+	// locMaxPrecision is the largest size or precision in centimetres,
+	// 90,000,000.00 m (RFC 1876 §3).
+	locMaxPrecision = 9e9
 )
 
 // ParseLOC constructs a LOC handler from RR presentation form. Returns
@@ -69,50 +74,43 @@ func ParseLOC(rr *ResourceRecord, value string) (*LOC, error) {
 		return nil, fmt.Errorf("%w: LOC altitude %q: %v", ErrPresentationFormat, tokens[idx], err)
 	}
 	idx++
-	altCm := int64(math.Round(altMeters*100)) + locAltOffset
-	if altCm < 0 || altCm > math.MaxUint32 {
-		return nil, fmt.Errorf("%w: LOC altitude out of range: %g m", ErrPresentationFormat, altMeters)
+	altitude, err := locUint32(math.Round(altMeters*100) + locAltOffset)
+	if err != nil {
+		return nil, fmt.Errorf("%w: LOC altitude %q: %v", ErrPresentationFormat, tokens[idx-1], err)
 	}
 
-	// RFC 1876 §3 defaults: size = 1 m, horiz_pre = 10000 m, vert_pre = 10 m.
-	sizeMeters := 1.0
-	hpMeters := 10000.0
-	vpMeters := 10.0
-	if idx < len(tokens) {
-		v, err := parseLOCMeters(tokens[idx])
-		if err != nil {
-			return nil, fmt.Errorf("%w: LOC size %q: %v", ErrPresentationFormat, tokens[idx], err)
+	// The size, horiz_pre and vert_pre, by default 1 m, 10000 m and 10 m
+	// (RFC 1876 §3).
+	precisions := [3]uint8{0x12, 0x16, 0x13}
+	for i, what := range []string{"size", "horiz_pre", "vert_pre"} {
+		if idx+i >= len(tokens) {
+			break
 		}
-		sizeMeters = v
-		idx++
-	}
-	if idx < len(tokens) {
-		v, err := parseLOCMeters(tokens[idx])
-		if err != nil {
-			return nil, fmt.Errorf("%w: LOC horiz_pre %q: %v", ErrPresentationFormat, tokens[idx], err)
+		if precisions[i], err = parseLOCPrecision(tokens[idx+i]); err != nil {
+			return nil, fmt.Errorf("%w: LOC %s %q: %v", ErrPresentationFormat, what, tokens[idx+i], err)
 		}
-		hpMeters = v
-		idx++
-	}
-	if idx < len(tokens) {
-		v, err := parseLOCMeters(tokens[idx])
-		if err != nil {
-			return nil, fmt.Errorf("%w: LOC vert_pre %q: %v", ErrPresentationFormat, tokens[idx], err)
-		}
-		vpMeters = v
-		idx++
 	}
 
 	return &LOC{
 		rr:        rr,
 		Version:   0,
-		Size:      encodeLOCPrecision(sizeMeters),
-		HorizPre:  encodeLOCPrecision(hpMeters),
-		VertPre:   encodeLOCPrecision(vpMeters),
+		Size:      precisions[0],
+		HorizPre:  precisions[1],
+		VertPre:   precisions[2],
 		Latitude:  lat,
 		Longitude: lon,
-		Altitude:  uint32(altCm),
+		Altitude:  altitude,
 	}, nil
+}
+
+// locUint32 returns the whole number f as a 32-bit field. The range is
+// checked before the conversion: Go leaves the result of converting a
+// number that does not fit to the architecture (UF-050).
+func locUint32(f float64) (uint32, error) {
+	if f < 0 || f > math.MaxUint32 {
+		return 0, errors.New("out of range")
+	}
+	return uint32(f), nil
 }
 
 // WireBody emits the fixed 16-octet RDATA.
@@ -157,23 +155,23 @@ func parseLOCCoordinate(tokens []string, startIdx int, posChar, negChar string) 
 	if idx >= len(tokens) {
 		return 0, 0, fmt.Errorf("missing degrees")
 	}
-	degrees, err := strconv.Atoi(tokens[idx])
+	degrees, err := strconv.ParseUint(tokens[idx], 10, 16)
 	if err != nil {
 		return 0, 0, fmt.Errorf("degrees %q: %v", tokens[idx], err)
 	}
 	idx++
 
-	var minutes int
+	var minutes uint64
 	var seconds float64
 	// Optional minutes.
 	if idx < len(tokens) && tokens[idx] != posChar && tokens[idx] != negChar {
-		m, err := strconv.Atoi(tokens[idx])
+		m, err := strconv.ParseUint(tokens[idx], 10, 16)
 		if err == nil {
 			minutes = m
 			idx++
 			// Optional seconds (may be fractional).
 			if idx < len(tokens) && tokens[idx] != posChar && tokens[idx] != negChar {
-				s, err := strconv.ParseFloat(tokens[idx], 64)
+				s, err := parseLOCDecimal(tokens[idx])
 				if err == nil {
 					seconds = s
 					idx++
@@ -193,44 +191,51 @@ func parseLOCCoordinate(tokens []string, startIdx int, posChar, negChar string) 
 	}
 
 	// (deg*3600 + min*60 + sec) * 1000 — thousandths of an arc-second.
-	totalMs := int64(math.Round((float64(degrees)*3600 + float64(minutes)*60 + seconds) * 1000))
-	var wireVal int64
-	if positive {
-		wireVal = int64(locEquator) + totalMs
-	} else {
-		wireVal = int64(locEquator) - totalMs
+	totalMs := math.Round((float64(degrees)*3600 + float64(minutes)*60 + seconds) * 1000)
+	if !positive {
+		totalMs = -totalMs
 	}
-	if wireVal < 0 || wireVal > math.MaxUint32 {
-		return 0, 0, fmt.Errorf("coordinate out of uint32 range")
+	coordinate, err := locUint32(locEquator + totalMs)
+	if err != nil {
+		return 0, 0, fmt.Errorf("coordinate %v", err)
 	}
-	return uint32(wireVal), idx - startIdx, nil
+	return coordinate, idx - startIdx, nil
+}
+
+// locDecimalRE is a number as RFC 1876 §3 writes it. [strconv.ParseFloat]
+// also reads "nan", "inf", exponents and hexadecimal.
+var locDecimalRE = regexp.MustCompile(`^[+-]?([0-9]+\.?[0-9]*|\.[0-9]+)$`)
+
+func parseLOCDecimal(s string) (float64, error) {
+	if !locDecimalRE.MatchString(s) {
+		return 0, errors.New("not a decimal number")
+	}
+	return strconv.ParseFloat(s, 64)
 }
 
 // parseLOCMeters parses an altitude / size / precision value, accepting
 // an optional trailing 'm' suffix (e.g. "30m" or "100").
 func parseLOCMeters(s string) (float64, error) {
-	cleaned := strings.TrimSuffix(s, "m")
-	return strconv.ParseFloat(cleaned, 64)
+	return parseLOCDecimal(strings.TrimSuffix(s, "m"))
 }
 
-// encodeLOCPrecision encodes a metre value as an RFC 1876 §2
-// mantissa-exponent byte: `(mantissa<<4) | exponent` where the value
-// represents `mantissa * 10^exponent` centimetres.
-//
-// Zero / negative inputs encode as 0x00 (per the TS implementation).
-// The mantissa saturates at 9; the exponent saturates at 9.
-func encodeLOCPrecision(meters float64) uint8 {
-	cm := int64(math.Round(meters * 100))
-	if cm <= 0 {
-		return 0
+// parseLOCPrecision reads a size or precision in metres and encodes it as an
+// RFC 1876 §2 mantissa-exponent byte: `(mantissa<<4) | exponent` where the
+// value represents `mantissa * 10^exponent` centimetres. It fails for a
+// value below 0 or above 90,000,000.00 m, which the byte does not hold.
+func parseLOCPrecision(s string) (uint8, error) {
+	meters, err := parseLOCMeters(s)
+	if err != nil {
+		return 0, err
 	}
-	exp := 0
-	for cm >= 10 && exp < 9 {
-		cm = int64(math.Round(float64(cm) / 10))
+	cm := math.Round(meters * 100)
+	if cm < 0 || cm > locMaxPrecision {
+		return 0, errors.New("out of range")
+	}
+	exp := uint8(0)
+	for cm >= 10 {
+		cm = math.Round(cm / 10)
 		exp++
 	}
-	if cm > 9 {
-		cm = 9
-	}
-	return uint8((cm << 4) | int64(exp))
+	return uint8(cm)<<4 | exp, nil
 }
