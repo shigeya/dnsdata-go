@@ -60,10 +60,10 @@ func (v *Verifier) checkWildcard(z *dnssec.Zone, zoneName, owner string, rrtype 
 // [WildcardInfo] (still without ProofReason) when synthesis is
 // observed; the caller is expected to verify non-existence of the
 // next-closer name before promoting it to Result.
-func detectWildcard(verified []*dnssec.RRSig, qname string) *WildcardInfo {
+func detectWildcard(verified []signedRR, qname string) *WildcardInfo {
 	labels := -1
-	for _, sig := range verified {
-		labels = max(labels, int(sig.Labels))
+	for _, s := range verified {
+		labels = max(labels, int(s.sig.Labels))
 	}
 	if labels < 0 || labels >= signedLabels(qname) {
 		return nil

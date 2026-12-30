@@ -63,7 +63,7 @@ type answersWant struct {
 }
 
 // answersToCome are the kinds of cases that the next changes are for.
-var answersToCome = []string{"ttl", "nsec", "nsec3", "order", "bitmap"}
+var answersToCome = []string{"nsec", "nsec3", "order", "bitmap"}
 
 var answersPath = filepath.Join("..", "testdata", "verifier_answers.json")
 

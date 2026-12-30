@@ -75,7 +75,7 @@ type checkRef struct {
 // checkedRRSet is the outcome of the checks of an RRset.
 type checkedRRSet struct {
 	results  []dnssec.SigResult
-	verified []*dnssec.RRSig
+	verified []signedRR
 }
 
 // checkName names the check of one RRSIG by content: covered is the RRset
@@ -184,7 +184,7 @@ func (s *sigChecker) check(z *dnssec.Zone, zoneName, owner string, rrtype uint16
 		}
 		c.results = append(c.results, dnssec.SigResult{RRSig: sig.sig, Status: o.status, Err: o.err})
 		if o.status == dnssec.SigVerified && o.err == nil {
-			c.verified = append(c.verified, sig.sig)
+			c.verified = append(c.verified, sig)
 		}
 	}
 	s.checked[ref] = c
@@ -325,7 +325,7 @@ func (s *sigChecker) take(n int) bool {
 
 // verified returns the RRSIGs over the (owner, rrtype) RRset of z, an answer
 // of the zone named zoneName, that zoneName made and that verify.
-func (s *sigChecker) verified(z *dnssec.Zone, zoneName, owner string, rrtype uint16) []*dnssec.RRSig {
+func (s *sigChecker) verified(z *dnssec.Zone, zoneName, owner string, rrtype uint16) []signedRR {
 	return s.check(z, zoneName, owner, rrtype, dnssec.KeyModeNone).verified
 }
 
@@ -341,7 +341,7 @@ func (s *sigChecker) verifiesIn(z *dnssec.Zone, zoneName, owner string, rrtype u
 		return false // most records of an answer made to be slow, so before the labels
 	}
 	labels := signedLabels(owner)
-	return slices.ContainsFunc(sigs, func(sig *dnssec.RRSig) bool { return int(sig.Labels) == labels })
+	return slices.ContainsFunc(sigs, func(s signedRR) bool { return int(s.sig.Labels) == labels })
 }
 
 // outcome is the Bogus outcome of the hop for qname when s is exhausted,

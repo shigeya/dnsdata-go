@@ -34,7 +34,8 @@ func (v *Verifier) buildAnswer(z *dnssec.Zone, zoneName, qname string, qtype uin
 			RData: rdata,
 		})
 	}
-	for _, sig := range sigs {
+	for _, s := range sigs {
+		sig := s.sig
 		a.Signatures = append(a.Signatures, AnswerSignature{
 			KeyTag:     sig.KeyTag,
 			Algorithm:  sig.Algorithm,
