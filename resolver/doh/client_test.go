@@ -166,6 +166,28 @@ func TestClient_Query_UnexpectedContentType(t *testing.T) {
 	}
 }
 
+// UF-046: a media type is compared without regard to case (RFC 9110 §8.3.1),
+// and as a whole.
+func TestClient_Query_ContentType(t *testing.T) {
+	for contentType, accepted := range map[string]bool{
+		"Application/DNS-Message":                true,
+		"application/dns-message; charset=utf-8": true,
+		"application/dns-message ;x=y":           true,
+		"application/dns-messagexyz":             false,
+		"application/dns":                        false,
+	} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			w.Header().Set("Content-Type", contentType)
+			_, _ = w.Write(stubResponse)
+		}))
+		_, err := newClient(doh.WithProviders(srv.URL)).Query(context.Background(), "example.com.", types.TypeA)
+		srv.Close()
+		if (err == nil) != accepted || (err != nil && !errors.Is(err, doh.ErrUnexpectedContentType)) {
+			t.Errorf("%q: err = %v, want accepted = %v", contentType, err, accepted)
+		}
+	}
+}
+
 func TestClient_Query_InvalidQName(t *testing.T) {
 	_, url := newStubProvider(t)
 	c := newClient(doh.WithProviders(url))

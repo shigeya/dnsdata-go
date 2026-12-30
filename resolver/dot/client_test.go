@@ -283,6 +283,7 @@ func TestNormalizeAddr(t *testing.T) {
 		"dns.example":     "dns.example:853",
 		"[2001:db8::1]:5": "[2001:db8::1]:5",
 		"2001:db8::1":     "[2001:db8::1]:853",
+		"[2001:db8::1]":   "[2001:db8::1]:853",
 	} {
 		if got := dot.NormalizeAddr(in); got != want {
 			t.Errorf("NormalizeAddr(%q) = %q, want %q", in, got, want)

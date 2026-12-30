@@ -229,8 +229,5 @@ func checkReply(resp []byte, queryID uint16) error {
 // NormalizeAddr returns addr with port 853 when it has none. A bare
 // IPv6 address is bracketed.
 func NormalizeAddr(addr string) string {
-	if _, _, err := net.SplitHostPort(addr); err == nil {
-		return addr
-	}
-	return net.JoinHostPort(addr, DefaultPort)
+	return stream.WithDefaultPort(addr, DefaultPort)
 }

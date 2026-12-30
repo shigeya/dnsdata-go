@@ -413,6 +413,8 @@ func TestNormalizeAddr_DefaultPort(t *testing.T) {
 		"1.2.3.4":      "1.2.3.4:53",
 		"1.2.3.4:5353": "1.2.3.4:5353",
 		"[::1]:53":     "[::1]:53",
+		"[::1]":        "[::1]:53",
+		"::1":          "[::1]:53",
 	}
 	for in, want := range cases {
 		got := auth.NormalizeAddr(in)

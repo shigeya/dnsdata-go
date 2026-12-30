@@ -178,9 +178,7 @@ func (c *Client) sendOne(ctx context.Context, url string, query []byte) ([]byte,
 	}
 
 	ct := resp.Header.Get("Content-Type")
-	// Tolerate parameters such as `application/dns-message; charset=utf-8`
-	// by matching only the media-type prefix.
-	if !strings.HasPrefix(ct, MediaType) {
+	if !isDNSMessage(ct) {
 		return nil, fmt.Errorf("%w: %s returned %q", ErrUnexpectedContentType, url, ct)
 	}
 
@@ -194,6 +192,14 @@ func (c *Client) sendOne(ctx context.Context, url string, query []byte) ([]byte,
 		return nil, fmt.Errorf("%w: %s", ErrTruncated, url)
 	}
 	return body, nil
+}
+
+// isDNSMessage reports whether contentType is [MediaType], in any letter
+// case (RFC 9110 §8.3.1) and with or without parameters, as in
+// `application/dns-message; charset=utf-8` (UF-046).
+func isDNSMessage(contentType string) bool {
+	mediaType, _, _ := strings.Cut(contentType, ";")
+	return strings.ToLower(strings.TrimSpace(mediaType)) == MediaType
 }
 
 // exchangeErr wraps a failed HTTP exchange in [ErrDoH]. When the

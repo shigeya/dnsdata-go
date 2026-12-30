@@ -260,13 +260,9 @@ func validateResponse(resp []byte, queryID uint16) error {
 	return nil
 }
 
-// NormalizeAddr ensures addr has a port suffix, defaulting to 53.
-// IPv6 literals must already include brackets when supplied as
-// `[::1]:53`; bare IPv6 without brackets is ambiguous and treated as
-// "ip:port form needed" by the caller.
+// NormalizeAddr returns addr with port 53 when it has none. An IPv6
+// address with a port must be in brackets, `[::1]:53`; without a port it
+// may be, and is bracketed when it is not.
 func NormalizeAddr(addr string) string {
-	if _, _, err := net.SplitHostPort(addr); err == nil {
-		return addr
-	}
-	return net.JoinHostPort(addr, "53")
+	return stream.WithDefaultPort(addr, "53")
 }

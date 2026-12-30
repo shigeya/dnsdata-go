@@ -1,19 +1,33 @@
 // Package stream is the framing of DNS messages on a byte stream: a
 // two-octet length in front of each message (RFC 1035 §4.2.2), for
-// TCP (RFC 7766 §8) and for TLS (RFC 7858 §3.3). resolver/auth and
-// resolver/dot share it.
+// TCP (RFC 7766 §8) and for TLS (RFC 7858 §3.3), and the address of the
+// server at the other end. resolver/auth and resolver/dot share it.
 package stream
 
 import (
 	"encoding/binary"
 	"fmt"
 	"io"
+	"net"
+	"strings"
 )
 
 const (
 	prefixLength     = 2
 	maxMessageLength = 0xFFFF
 )
+
+// WithDefaultPort returns addr as it is when it has a port, and with port
+// otherwise. An IPv6 address without a port may be in brackets.
+func WithDefaultPort(addr, port string) string {
+	if _, _, err := net.SplitHostPort(addr); err == nil {
+		return addr
+	}
+	if strings.HasPrefix(addr, "[") && strings.HasSuffix(addr, "]") {
+		addr = addr[1 : len(addr)-1]
+	}
+	return net.JoinHostPort(addr, port)
+}
 
 // Exchange writes query behind its length prefix in a single write
 // (RFC 7766 §8) and reads one length-prefixed message back. Errors name
