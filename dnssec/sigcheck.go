@@ -12,8 +12,11 @@ import (
 type SigStatus uint8
 
 const (
-	// SigVerified: the signature verified (in the requested key mode).
-	SigVerified SigStatus = iota
+	// SigInvalid: the signature does not verify over the rrset under
+	// any accepted key, or the key or signature is malformed, or the
+	// covered rrset is absent. It is the zero value, so a status that was
+	// never set does not read as a verified signature (UF-060).
+	SigInvalid SigStatus = iota
 	// SigExpired: the zone's clock is after the RRSIG's expiration.
 	SigExpired
 	// SigNotYetValid: the zone's clock is before the RRSIG's inception.
@@ -27,10 +30,8 @@ const (
 	// requested [KeyVerifyMode] (e.g. in KeyModeKSK, a key that is
 	// neither trusted nor matched by a parent DS).
 	SigNoMatchingKey
-	// SigInvalid: the signature does not verify over the rrset under
-	// any accepted key, or the key or signature is malformed, or the
-	// covered rrset is absent.
-	SigInvalid
+	// SigVerified: the signature verified (in the requested key mode).
+	SigVerified
 )
 
 var sigStatusNames = [...]string{

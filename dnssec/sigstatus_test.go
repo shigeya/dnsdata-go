@@ -26,6 +26,10 @@ func TestSigStatus_String(t *testing.T) {
 			t.Errorf("%d.String() = %q, want %q", s, s.String(), w)
 		}
 	}
+	var unset dnssec.SigResult
+	if unset.Status != dnssec.SigInvalid {
+		t.Errorf("a status that was not set is %v, want invalid", unset.Status)
+	}
 }
 
 // TestZone_CheckRRSIG classifies one RRSIG over www.<label>/A, signed
