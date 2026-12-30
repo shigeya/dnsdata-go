@@ -51,6 +51,25 @@ func TestZone_MixedClasses(t *testing.T) {
 	}
 }
 
+// An RRSIG is over an RRset of its own class (RFC 4035 §5.3.1).
+func TestZone_FindRRSIGs_OtherClass(t *testing.T) {
+	const owner, signer = "www.example.", "example."
+	z, sig := containmentZone(t, owner, signer, 2)
+	if _, err := z.AddRRFromParts(owner, 300, "IN", "RRSIG", sig.ValueString()); err != nil {
+		t.Fatal(err)
+	}
+	if sigs := z.FindRRSIGs(owner, types.TypeA, signer); len(sigs) != 1 {
+		t.Fatalf("of class IN: %d RRSIGs, want 1", len(sigs))
+	}
+	z.FindRRSet(owner, types.TypeRRSIG)[0].Class = types.ClassCHAOS
+	if sigs := z.FindRRSIGs(owner, types.TypeA, signer); len(sigs) != 0 {
+		t.Errorf("of class CH: %d RRSIGs, want none", len(sigs))
+	}
+	if ok, err := z.VerifyRRSet(owner, types.TypeA, dnssec.KeyModeNone, signer); ok || err != nil {
+		t.Errorf("of class CH: VerifyRRSet = %v, %v, want false", ok, err)
+	}
+}
+
 // rsaKeyData is pub in the form of RFC 3110 §2.
 func rsaKeyData(pub *rsa.PublicKey) []byte {
 	e := big.NewInt(int64(pub.E)).Bytes()

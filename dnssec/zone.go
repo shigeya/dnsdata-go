@@ -164,10 +164,17 @@ func sameKey(a, b *DNSKey) bool {
 // (name, typeCovered) RRset. If signer is non-empty it additionally
 // filters by signer name, compared as a DNS name (case-insensitively,
 // with or without the final dot).
+//
+// An RRSIG of another class than the RRset is not one over it (RFC 4035
+// §5.3.1, UF-069). Without an RRset, those of every class are returned.
 func (z *Zone) FindRRSIGs(name string, typeCovered uint16, signer string) []*RRSig {
 	candidates := z.FindRRSet(name, types.TypeRRSIG)
+	covered := z.FindRRSet(name, typeCovered)
 	var out []*RRSig
 	for _, rr := range candidates {
+		if len(covered) > 0 && rr.Class != covered[0].Class {
+			continue
+		}
 		h, ok := z.Handler(rr).(*RRSig)
 		if !ok {
 			continue

@@ -681,7 +681,22 @@ func (v *Verifier) loadAnswer(ctx context.Context, apex *dnssec.Zone, apexName, 
 // a zone: from the call's memo ([CutBySigner] only, no event), else the
 // [Cache], else the resolver. A fetched answer goes to the cache and the
 // memo.
+//
+// Only the records of class IN, the class asked for, are returned: an RRSIG
+// is for an RRset of its own class (RFC 4035 §5.3.1), and neither a key nor
+// data of another class is an answer (UF-069).
 func (v *Verifier) fetchRecords(ctx context.Context, name string, qtype uint16, result *Result) ([]*zone.ResourceRecord, error) {
+	records, err := v.lookup(ctx, name, qtype, result)
+	if !slices.ContainsFunc(records, isOtherClass) {
+		return records, err
+	}
+	return slices.DeleteFunc(slices.Clone(records), isOtherClass), err
+}
+
+func isOtherClass(rr *zone.ResourceRecord) bool { return rr.Class != types.ClassIN }
+
+// lookup is fetchRecords with the records of every class.
+func (v *Verifier) lookup(ctx context.Context, name string, qtype uint16, result *Result) ([]*zone.ResourceRecord, error) {
 	key := lookupKey{name: normalizeQName(name), qtype: qtype}
 	if records, ok := result.memo[key]; ok {
 		return records, nil
