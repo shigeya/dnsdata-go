@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -32,7 +33,7 @@ var ErrRData = errors.New("dns rdata decode")
 // NSEC3PARAM, TLSA, SMIMEA, SVCB, HTTPS. Anything else returns the
 // RFC 3597 §5 unknown-type generic form `\# <rdlen> <hex>`, as do
 // TLSA / SVCB RDATA that is malformed or that the zone parser could
-// not read back.
+// not read back, and a CAA record whose tag it could not.
 func RDataToString(msg []byte, rrtype uint16, rdata []byte, rdataStart int) (string, error) {
 	switch rrtype {
 	case types.TypeA:
@@ -255,7 +256,10 @@ func decodeCAA(rdata []byte) (string, error) {
 	if 2+tagLen > len(rdata) {
 		return "", fmt.Errorf("%w: CAA tag truncated", ErrRData)
 	}
-	tag := string(rdata[2 : 2+tagLen])
+	tag := rdata[2 : 2+tagLen]
+	if len(tag) == 0 || slices.ContainsFunc(tag, func(c byte) bool { return c < printableMin || c > printableMax }) {
+		return FormatGenericRData(rdata), nil // the zone parser would not read the tag back
+	}
 	value := rdata[2+tagLen:]
 	return fmt.Sprintf("%d %s %s", flags, tag, txtQuote(value)), nil
 }
