@@ -1,6 +1,7 @@
 package zone_test
 
 import (
+	"errors"
 	"strings"
 	"testing"
 
@@ -102,6 +103,29 @@ func TestRecordsCanonical_EncodeErrorIsReported(t *testing.T) {
 	}
 	if _, err := z.RecordsCanonical(); err == nil {
 		t.Error("RecordsCanonical: want error for an RR that does not encode")
+	}
+}
+
+// UF-059: RDATA known only as text, of a type without an encoder, encodes to
+// nothing. Two such records were taken for one.
+func TestRecordsCanonical_TypeWithoutAnEncoder(t *testing.T) {
+	const text = "x.example. 60 IN OPT one\nx.example. 60 IN OPT two\n"
+	var z zone.Zone
+	if err := z.ReadString(text); err != nil || len(z.AllRecords()) != 2 {
+		t.Fatalf("%d records, %v", len(z.AllRecords()), err)
+	}
+	if recs, err := z.RecordsCanonical(); !errors.Is(err, zone.ErrRDataFormat) {
+		t.Errorf("RecordsCanonical = %v, %v, want ErrRDataFormat", recs, err)
+	}
+	if out, err := z.PrintCanonical(0); err == nil {
+		t.Errorf("PrintCanonical = %q, want an error", out)
+	}
+
+	var octets zone.Zone
+	octets.AddRR(newRR(t, "x.example.", 60, "IN", "TYPE65400", `\# 1 01`))
+	octets.AddRR(newRR(t, "x.example.", 60, "IN", "TYPE65400", `\# 0`))
+	if recs, err := octets.RecordsCanonical(); err != nil || len(recs) != 2 {
+		t.Errorf("generic RDATA: %v, %v, want 2 records", recs, err)
 	}
 }
 

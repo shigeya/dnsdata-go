@@ -67,6 +67,18 @@ func AsciiLower(s string) string {
 
 func isUpper(r rune) bool { return r >= 'A' && r <= 'Z' }
 
+// AsciiUpper upper-cases the ASCII letters of s and leaves every other
+// octet as it is.
+func AsciiUpper(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if c >= 'a' && c <= 'z' {
+			b[i] = c - ('a' - 'A')
+		}
+	}
+	return string(b)
+}
+
 // maxLabel is the longest label (RFC 1035 §2.3.4).
 const maxLabel = 63
 

@@ -139,7 +139,28 @@ func svcParamValue(key uint16, v []byte) (string, bool) {
 	case svcKeyIPv6Hint:
 		return svcAddrValue(v, net.IPv6len)
 	}
-	return hex.EncodeToString(v), true
+	return svcCharString(v), true
+}
+
+// svcCharString writes the value of a key without a format of its own as a
+// quoted character-string (RFC 9460 §2.1). An octet that is not printable
+// ASCII, a space too, is \DDD.
+func svcCharString(v []byte) string {
+	var b strings.Builder
+	b.WriteByte('"')
+	for _, c := range v {
+		switch {
+		case c == '"' || c == '\\':
+			b.WriteByte('\\')
+			b.WriteByte(c)
+		case c < printableMin || c > printableMax:
+			fmt.Fprintf(&b, "\\%03d", c)
+		default:
+			b.WriteByte(c)
+		}
+	}
+	b.WriteByte('"')
+	return b.String()
 }
 
 // svcMandatoryValue: comma-separated key names (RFC 9460 §8). The

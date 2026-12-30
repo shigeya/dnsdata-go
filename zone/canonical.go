@@ -8,6 +8,7 @@ import (
 	"strings"
 
 	"github.com/shigeya/dnsdata-go/internal/dnsname"
+	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/wire"
 )
 
@@ -52,21 +53,19 @@ type canonicalRecord struct {
 // on insertion order or map iteration, so the output can be fixed in
 // test vectors.
 //
-// Returns an error if any record fails to encode; its RDATA order would
-// otherwise be undefined.
+// Returns an error if any record fails to encode, a record of a type
+// without an encoder whose RDATA is known only as text included: its RDATA
+// order would otherwise be undefined. Register the handler of the type
+// ([RegisterHandlers]) or write the RDATA in the \# form.
 func (z *Zone) RecordsCanonical() ([]*ResourceRecord, error) {
 	all := z.AllRecords()
 	recs := make([]canonicalRecord, 0, len(all))
 	for _, rr := range all {
-		var b wire.Builder
-		if err := rr.WireBody(&b); err != nil {
+		rdata, err := encodeRData(rr)
+		if err != nil {
 			return nil, fmt.Errorf("%s: %w", rr.String(), err)
 		}
-		body := b.Clone()
-		if len(body) >= 2 {
-			body = body[2:]
-		}
-		recs = append(recs, canonicalRecord{rr: rr, rdata: body})
+		recs = append(recs, canonicalRecord{rr: rr, rdata: rdata})
 	}
 	slices.SortStableFunc(recs, compareCanonicalRecords)
 	recs = slices.CompactFunc(recs, func(a, b canonicalRecord) bool {
@@ -78,6 +77,25 @@ func (z *Zone) RecordsCanonical() ([]*ResourceRecord, error) {
 	}
 	return out, nil
 }
+
+// encodeRData returns the RDATA of rr, without its length. A record that
+// [ResourceRecord.WireBody] writes nothing for, having no encoder, is an
+// [ErrRDataFormat] (UF-059).
+func encodeRData(rr *ResourceRecord) ([]byte, error) {
+	var b wire.Builder
+	if err := rr.WireBody(&b); err != nil {
+		return nil, err
+	}
+	body := b.Clone()
+	if len(body) < rdlengthOctets {
+		return nil, fmt.Errorf("%w: no encoder for type %s (register handlers or use the \\# form)",
+			ErrRDataFormat, types.RRTypeName(rr.Type))
+	}
+	return body[rdlengthOctets:], nil
+}
+
+// rdlengthOctets is the length of the RDLENGTH field in front of the RDATA.
+const rdlengthOctets = 2
 
 func compareCanonicalRecords(a, b canonicalRecord) int {
 	if c := CompareCanonicalNames(a.rr.Label, b.rr.Label); c != 0 {

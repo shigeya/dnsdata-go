@@ -484,6 +484,7 @@ func TestRun_UsageErrors(t *testing.T) {
 		"no server":         {"x.test."},
 		"no name":           {"-server", "192.0.2.53"},
 		"unknown type":      {"-server", "192.0.2.53", "-type", "NOSUCHTYPE", "x.test."},
+		"type not in ASCII": {"-server", "192.0.2.53", "-type", "\u017foa", "x.test."},
 		"zero timeout":      {"-server", "192.0.2.53", "-timeout", "0s", "x.test."},
 		"missing anchors":   {"-server", "192.0.2.53", "-anchors", filepath.Join(t.TempDir(), "none.json"), "x.test."},
 		"bad anchors":       {"-server", "192.0.2.53", "-anchors", filepath.Join(signedDir, "root.zone"), "x.test."},

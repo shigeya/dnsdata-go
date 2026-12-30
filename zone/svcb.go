@@ -2,7 +2,7 @@ package zone
 
 import (
 	"encoding/base64"
-	"encoding/hex"
+	"errors"
 	"fmt"
 	"net"
 	"regexp"
@@ -87,8 +87,8 @@ func parseSvcParamKey(s string) (uint16, error) {
 // Returns [ErrPresentationFormat] for missing priority/target or invalid
 // SvcParam encoding.
 func ParseSVCB(rr *ResourceRecord, value string) (*SVCB, error) {
-	tokens := strings.Fields(strings.TrimSpace(value))
-	if len(tokens) < 2 {
+	tokens, err := splitSvcbFields(value)
+	if err != nil || len(tokens) < 2 {
 		return nil, fmt.Errorf("%w: SVCB/HTTPS: %q", ErrPresentationFormat, value)
 	}
 	priority, err := strconv.ParseUint(tokens[0], 10, 16)
@@ -195,26 +195,67 @@ func httpsFactory(rr *ResourceRecord, value string) RecordHandler {
 	return svcbFactory(rr, value)
 }
 
+// splitSvcbFields splits value at the white space that is neither in
+// double quotes nor escaped.
+func splitSvcbFields(value string) ([]string, error) {
+	var fields []string
+	start, inQuote := -1, false
+	for i := 0; i < len(value); i++ {
+		c := value[i]
+		if !inQuote && isTXTSpace(c) {
+			if start >= 0 {
+				fields = append(fields, value[start:i])
+			}
+			start = -1
+			continue
+		}
+		if start < 0 {
+			start = i
+		}
+		switch c {
+		case '\\':
+			i++ // the octet after it does not end the field
+		case '"':
+			inQuote = !inQuote
+		}
+	}
+	if inQuote {
+		return nil, errors.New("unclosed quote")
+	}
+	if start >= 0 {
+		fields = append(fields, value[start:])
+	}
+	return fields, nil
+}
+
+// parseSvcParamValue reads the text after `key=`, one character-string
+// (RFC 9460 §2.1), quoted or bare and with the escapes of TXT.
+func parseSvcParamValue(text string) (string, error) {
+	strs, err := parseTXTValue(text)
+	if err != nil || len(strs) == 0 {
+		return "", err
+	}
+	if len(strs) != 1 {
+		return "", fmt.Errorf("%q is not one character-string", text)
+	}
+	return strs[0], nil
+}
+
 // parseSvcParams decodes a slice of `key[=value]` tokens into a sorted
 // SvcParam slice (ascending key, per RFC 9460 §2.2).
 func parseSvcParams(tokens []string) ([]SvcParam, error) {
 	params := make([]SvcParam, 0, len(tokens))
 	for _, tok := range tokens {
-		var keyStr, valueStr string
-		if eq := strings.IndexByte(tok, '='); eq < 0 {
-			keyStr = tok
-		} else {
-			keyStr = tok[:eq]
-			valueStr = tok[eq+1:]
-			if len(valueStr) >= 2 && valueStr[0] == '"' && valueStr[len(valueStr)-1] == '"' {
-				valueStr = valueStr[1 : len(valueStr)-1]
-			}
-		}
+		keyStr, text, _ := strings.Cut(tok, "=")
 		key, err := parseSvcParamKey(keyStr)
 		if err != nil {
 			return nil, err
 		}
-		val, err := encodeSvcParamValue(key, valueStr)
+		value, err := parseSvcParamValue(text)
+		if err != nil {
+			return nil, err
+		}
+		val, err := encodeSvcParamValue(key, value)
 		if err != nil {
 			return nil, err
 		}
@@ -224,14 +265,14 @@ func parseSvcParams(tokens []string) ([]SvcParam, error) {
 	return params, nil
 }
 
-// encodeSvcParamValue converts a presentation-form SvcParam value into
+// encodeSvcParamValue converts a SvcParam value, with its escapes read, into
 // its on-the-wire bytes per the key's value-format definition.
 func encodeSvcParamValue(key uint16, value string) ([]byte, error) {
 	switch key {
 	case SvcKeyMandatory:
 		return encodeSvcMandatory(value)
 	case SvcKeyAlpn:
-		return encodeSvcAlpn(value), nil
+		return encodeSvcAlpn(value)
 	case SvcKeyNoDefaultAlpn:
 		return nil, nil
 	case SvcKeyPort:
@@ -244,13 +285,9 @@ func encodeSvcParamValue(key uint16, value string) ([]byte, error) {
 	case SvcKeyIPv6Hint:
 		return encodeSvcIPv6Hint(value)
 	default:
-		// RFC 9460 §2.1: keyNNNNN values arrive as hex octets in
-		// presentation form (or any escaped-text form the registry
-		// later defines). We honour the hex form to match TS.
-		if value == "" {
-			return nil, nil
-		}
-		return hex.DecodeString(value)
+		// RFC 9460 §2.1: the octets of the character-string of a key
+		// written as keyNNNNN are its wire format.
+		return []byte(value), nil
 	}
 }
 
@@ -275,16 +312,33 @@ func encodeSvcMandatory(value string) ([]byte, error) {
 	return out, nil
 }
 
-// encodeSvcAlpn: comma-separated ALPN identifiers. Each emits as
-// `length(1) + alpn-id` (RFC 9460 §7.1.1).
-func encodeSvcAlpn(value string) []byte {
-	parts := strings.Split(value, ",")
-	out := make([]byte, 0, len(value)+len(parts))
-	for _, p := range parts {
-		out = append(out, byte(len(p)))
-		out = append(out, []byte(p)...)
+// maxAlpnLen is the most octets of an ALPN identifier (RFC 7301 §3.1).
+const maxAlpnLen = 255
+
+// encodeSvcAlpn: comma-separated ALPN identifiers, with a comma or a
+// backslash in one written `\,` or `\\` (RFC 9460 Appendix A.1). Each
+// emits as `length(1) + alpn-id` (RFC 9460 §7.1.1).
+func encodeSvcAlpn(value string) ([]byte, error) {
+	out := make([]byte, 0, len(value)+1)
+	var id []byte
+	for i := 0; i <= len(value); i++ {
+		if i == len(value) || value[i] == ',' {
+			if len(id) == 0 || len(id) > maxAlpnLen {
+				return nil, fmt.Errorf("alpn %q: an id has %d octets", value, len(id))
+			}
+			out = append(append(out, byte(len(id))), id...)
+			id = nil
+			continue
+		}
+		if value[i] == '\\' {
+			i++
+			if i == len(value) || (value[i] != ',' && value[i] != '\\') {
+				return nil, fmt.Errorf("alpn %q: a backslash before neither a comma nor a backslash", value)
+			}
+		}
+		id = append(id, value[i])
 	}
-	return out
+	return out, nil
 }
 
 // encodeSvcPort: single decimal uint16 (RFC 9460 §7.2).

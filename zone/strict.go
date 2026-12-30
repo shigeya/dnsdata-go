@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/shigeya/dnsdata-go/internal/dnsname"
 	"github.com/shigeya/dnsdata-go/types"
 	"github.com/shigeya/dnsdata-go/wire"
 )
@@ -173,14 +174,14 @@ func (st *strictState) parse(ll logicalLine) (*ResourceRecord, error) {
 
 func (st *strictState) directive(text string) error {
 	fields := strings.Fields(text)
-	switch strings.ToUpper(fields[0]) {
-	case "$ORIGIN":
+	switch dnsname.AsciiLower(fields[0]) {
+	case "$origin":
 		if len(fields) != 2 || !wire.IsFullyQualified(fields[1]) { // UF-014
 			return fmt.Errorf("%w: $ORIGIN needs one absolute name", ErrPresentationFormat)
 		}
 		st.origin = fields[1]
 		return nil
-	case "$TTL":
+	case "$ttl":
 		if len(fields) != 2 {
 			return fmt.Errorf("%w: $TTL needs one value", ErrPresentationFormat)
 		}
@@ -306,19 +307,30 @@ func collapseBlanks(s string) string {
 	return b.String()
 }
 
+// typeListStart is, for each type whose RDATA ends in a list of type
+// mnemonics, the number of fields in front of the list.
+var typeListStart = map[uint16]int{types.TypeNSEC: 1, types.TypeNSEC3: 5, types.TypeCSYNC: 2}
+
 // checkEncodes encodes rr once; an error or an empty encoding (no
-// encoder for the type) rejects the record.
+// encoder for the type) rejects the record. So does a mnemonic in a list of
+// types that is not known: the handlers leave it out, and the record would
+// say that the type does not exist.
 func checkEncodes(rr *ResourceRecord) error {
-	var b wire.Builder
-	if err := rr.WireBody(&b); err != nil {
+	if _, err := encodeRData(rr); err != nil {
 		if errors.Is(err, ErrRDataFormat) || errors.Is(err, ErrPresentationFormat) {
 			return err
 		}
 		return fmt.Errorf("%w: %v", ErrRDataFormat, err)
 	}
-	if len(b.Clone()) == 0 {
-		return fmt.Errorf("%w: no encoder for type %s (register handlers or use the \\# form)",
-			ErrRDataFormat, types.RRTypeName(rr.Type))
+	start, hasList := typeListStart[rr.Type]
+	fields := strings.Fields(rr.Value)
+	if !hasList || fields[0] == genericRDataMarker {
+		return nil
+	}
+	for _, name := range fields[min(start, len(fields)):] {
+		if _, err := types.StringToRRType(name); err != nil {
+			return fmt.Errorf("%w: type list: %w", ErrRDataFormat, err)
+		}
 	}
 	return nil
 }

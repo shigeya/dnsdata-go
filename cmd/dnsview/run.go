@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/shigeya/dnsdata-go/dnssec"
+	"github.com/shigeya/dnsdata-go/internal/dnsname"
 	"github.com/shigeya/dnsdata-go/resolver"
 	"github.com/shigeya/dnsdata-go/resolver/auth"
 	"github.com/shigeya/dnsdata-go/resolver/doh"
@@ -261,7 +262,7 @@ func flagSet(fs *flag.FlagSet, name string) bool {
 func parseTypes(list string) ([]uint16, error) {
 	var out []uint16
 	for _, s := range strings.Split(list, ",") {
-		t, err := types.StringToRRType(strings.ToUpper(strings.TrimSpace(s)))
+		t, err := types.StringToRRType(dnsname.AsciiUpper(strings.TrimSpace(s)))
 		if err != nil {
 			return nil, fmt.Errorf("-type %q: %w", s, err)
 		}
