@@ -1,10 +1,16 @@
 package verifier
 
 import (
+	"bytes"
+	"cmp"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/shigeya/dnsdata-go/dnssec"
+	"github.com/shigeya/dnsdata-go/internal/dnsname"
 	"github.com/shigeya/dnsdata-go/types"
+	"github.com/shigeya/dnsdata-go/zone"
 )
 
 // proveNoDS attempts to prove from parent that no DS record exists for
@@ -184,14 +190,41 @@ func (c nsecCandidate) showsEmptyNonTerminal(name string) bool {
 	return isStrictSubdomain(c.nsec.NextDomain, name)
 }
 
-// nsecHandlers returns every NSEC RR in z. ownerName candidate is
-// included so canonical comparison stays a string operation.
-func nsecHandlers(z *dnssec.Zone, _ string) []nsecCandidate {
-	var out []nsecCandidate
+// denialRecords returns the records of rrtype in z, by owner name and RDATA.
+// Which of several records a proof takes, where a zone has signed ones that
+// contradict each other, must not depend on the order they came in (UF-073).
+func denialRecords(z *dnssec.Zone, rrtype uint16) []*zone.ResourceRecord {
+	type keyed struct {
+		owner string
+		rdata []byte
+		rr    *zone.ResourceRecord
+	}
+	var found []keyed
 	for _, rr := range z.AllRecords() {
-		if rr.Type != types.TypeNSEC {
+		if rr.Type != rrtype {
 			continue
 		}
+		rdata, err := signedRData(z, rr)
+		if err != nil {
+			continue // no signature over it verifies
+		}
+		found = append(found, keyed{dnsname.Canonical(rr.Label), rdata, rr})
+	}
+	slices.SortFunc(found, func(a, b keyed) int {
+		return cmp.Or(strings.Compare(a.owner, b.owner), bytes.Compare(a.rdata, b.rdata), strings.Compare(a.rr.Label, b.rr.Label))
+	})
+	out := make([]*zone.ResourceRecord, len(found))
+	for i, f := range found {
+		out[i] = f.rr
+	}
+	return out
+}
+
+// nsecHandlers returns every NSEC RR in z, in the order of [denialRecords],
+// each with its owner name.
+func nsecHandlers(z *dnssec.Zone) []nsecCandidate {
+	var out []nsecCandidate
+	for _, rr := range denialRecords(z, types.TypeNSEC) {
 		h, ok := z.Handler(rr).(*dnssec.NSEC)
 		if !ok {
 			continue
@@ -262,17 +295,15 @@ func nsec3OwnerHash(owner, zoneName string) (hash []byte, ok bool) {
 }
 
 // nsec3Handlers walks z, an answer of the zone named zoneName, and returns
-// every NSEC3 record with its decoded owner-hash. Records whose owner is not
+// every NSEC3 record, in the order of [denialRecords], with its decoded
+// owner-hash. Records whose owner is not
 // that of an NSEC3 of the zone, or whose next hash is not a whole one, are
 // silently skipped (they cannot participate in proofs, UF-072), and
 // so are those with an unknown hash algorithm or flag (RFC 5155 §8.1,
 // §8.2) or more iterations than [maxNSEC3Iterations].
 func nsec3Handlers(z *dnssec.Zone, zoneName string) []nsec3Candidate {
 	var out []nsec3Candidate
-	for _, rr := range z.AllRecords() {
-		if rr.Type != types.TypeNSEC3 {
-			continue
-		}
+	for _, rr := range denialRecords(z, types.TypeNSEC3) {
 		h, ok := z.Handler(rr).(*dnssec.NSEC3)
 		if !ok || h.HashAlgorithm != nsec3HashSHA1 || h.Flags > maxNSEC3Flags || h.Iterations > maxNSEC3Iterations {
 			continue
@@ -284,18 +315,4 @@ func nsec3Handlers(z *dnssec.Zone, zoneName string) []nsec3Candidate {
 		out = append(out, nsec3Candidate{owner: rr.Label, ownerHash: ownerHash, h: h})
 	}
 	return out
-}
-
-// bytesEqual is a small helper kept local to avoid pulling bytes.Equal
-// into a file that otherwise does not import bytes.
-func bytesEqual(a, b []byte) bool {
-	if len(a) != len(b) {
-		return false
-	}
-	for i := range a {
-		if a[i] != b[i] {
-			return false
-		}
-	}
-	return true
 }

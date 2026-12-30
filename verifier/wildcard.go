@@ -106,7 +106,7 @@ func signedLabels(owner string) int {
 // Returns (true, reason, span) on success, (false, "", nil) otherwise.
 func (v *Verifier) proveQnameNonExistence(z *dnssec.Zone, zoneName, nextCloser string, w *work) (proven bool, reason string, span *optOutSpan) {
 	// NSEC first.
-	for _, c := range nsecHandlers(z, nextCloser) {
+	for _, c := range nsecHandlers(z) {
 		if c.covers(zoneName, nextCloser) && !c.showsEmptyNonTerminal(nextCloser) &&
 			w.sigs.verifiesIn(z, zoneName, c.owner, types.TypeNSEC) {
 			return true, fmt.Sprintf("NSEC at %s covers next-closer %s", c.owner, nextCloser), nil

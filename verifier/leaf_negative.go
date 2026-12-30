@@ -62,7 +62,7 @@ func (v *Verifier) proveNXDomain(z *dnssec.Zone, zoneName, qname string, w *work
 // --- NSEC ---------------------------------------------------------------
 
 func (v *Verifier) proveNoDataWithNSEC(z *dnssec.Zone, zoneName, qname string, qtype uint16, w *work) (bool, string) {
-	candidates := nsecHandlers(z, qname)
+	candidates := nsecHandlers(z)
 	if c := findNSEC(z, zoneName, candidates, w, func(c nsecCandidate) bool {
 		return c.deniesType(zoneName, qname, qtype)
 	}); c != nil {
@@ -105,7 +105,7 @@ func (v *Verifier) proveNoDataWithNSEC(z *dnssec.Zone, zoneName, qname string, q
 // proves that name to be an empty non-terminal, and an NSEC matching the
 // wildcard proves the wildcard exists; none of them is NXDOMAIN.
 func (v *Verifier) proveNXDomainWithNSEC(z *dnssec.Zone, zoneName, qname string, w *work) (bool, string) {
-	candidates := nsecHandlers(z, qname)
+	candidates := nsecHandlers(z)
 
 	covering := findNSEC(z, zoneName, candidates, w, func(c nsecCandidate) bool {
 		return c.covers(zoneName, qname)
@@ -219,8 +219,8 @@ func (p nsec3CEProof) String() string {
 // closestEncloserProofNSEC3 finds the closest encloser of qname (the
 // longest proper ancestor with a matching NSEC3) and an NSEC3 covering
 // the next closer name. ok is false when qname itself matches (not a
-// non-existence case), when the closest encloser is a delegation point or
-// a DNAME owner ([enclosesNames]), or when either half of the proof is
+// non-existence case), when any NSEC3 of the closest encloser says that it is
+// a delegation point or a DNAME owner ([enclosesNames]), or when either half of the proof is
 // missing.
 func (v *Verifier) closestEncloserProofNSEC3(z *dnssec.Zone, zoneName string, nsec3s *nsec3Set, qname string, w *work) (nsec3CEProof, bool) {
 	var proof nsec3CEProof
@@ -232,8 +232,9 @@ func (v *Verifier) closestEncloserProofNSEC3(z *dnssec.Zone, zoneName string, ns
 			if !enclosesNames(c.h) {
 				return proof, false
 			}
-			proof.ce, proof.ceOwner = a, c.owner
-			break
+			if proof.ce == "" {
+				proof.ce, proof.ceOwner = a, c.owner
+			}
 		}
 		if proof.ce != "" {
 			break
