@@ -160,7 +160,7 @@ func closestEncloserNSEC(qname, owner, next string) string {
 // --- NSEC3 --------------------------------------------------------------
 
 func (v *Verifier) proveNoDataWithNSEC3(z *dnssec.Zone, zoneName, qname string, qtype uint16, w *work) (bool, string, *optOutSpan) {
-	nsec3s := w.hashes.nsec3sOf(z)
+	nsec3s := w.hashes.nsec3sOf(z, zoneName)
 	for _, c := range nsec3s.matching(qname) {
 		if !c.deniesType(zoneName, qname, qtype) || !w.sigs.verifiesIn(z, zoneName, c.owner, types.TypeNSEC3) {
 			continue
@@ -189,7 +189,7 @@ func (v *Verifier) proveNoDataWithNSEC3(z *dnssec.Zone, zoneName, qname string, 
 // proof of RFC 5155 §8.4: closest-encloser match, next-closer cover,
 // and wildcard cover.
 func (v *Verifier) proveNXDomainWithNSEC3(z *dnssec.Zone, zoneName, qname string, w *work) (bool, string, *optOutSpan) {
-	nsec3s := w.hashes.nsec3sOf(z)
+	nsec3s := w.hashes.nsec3sOf(z, zoneName)
 	proof, ok := v.closestEncloserProofNSEC3(z, zoneName, nsec3s, qname, w)
 	if !ok {
 		return false, "", nil
@@ -220,7 +220,7 @@ func (p nsec3CEProof) String() string {
 // longest proper ancestor with a matching NSEC3) and an NSEC3 covering
 // the next closer name. ok is false when qname itself matches (not a
 // non-existence case), when the closest encloser is a delegation point or
-// a DNAME owner ([deniesBelow]), or when either half of the proof is
+// a DNAME owner ([enclosesNames]), or when either half of the proof is
 // missing.
 func (v *Verifier) closestEncloserProofNSEC3(z *dnssec.Zone, zoneName string, nsec3s *nsec3Set, qname string, w *work) (nsec3CEProof, bool) {
 	var proof nsec3CEProof
@@ -229,7 +229,7 @@ func (v *Verifier) closestEncloserProofNSEC3(z *dnssec.Zone, zoneName string, ns
 			if !w.sigs.verifiesIn(z, zoneName, c.owner, types.TypeNSEC3) {
 				continue
 			}
-			if !deniesBelow(c.h, zoneName, a) {
+			if !enclosesNames(c.h) {
 				return proof, false
 			}
 			proof.ce, proof.ceOwner = a, c.owner

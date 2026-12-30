@@ -88,9 +88,9 @@ type nsec3Owner struct {
 	hash   string
 }
 
-// nsec3sOf returns the NSEC3s of z, an answer, that can take part in a proof
-// ([nsec3Handlers]), or none once h is exhausted.
-func (h *nsec3Hashes) nsec3sOf(z *dnssec.Zone) *nsec3Set {
+// nsec3sOf returns the NSEC3s of z, an answer of the zone named zoneName, that
+// can take part in a proof ([nsec3Handlers]), or none once h is exhausted.
+func (h *nsec3Hashes) nsec3sOf(z *dnssec.Zone, zoneName string) *nsec3Set {
 	if set, seen := h.sets[z]; seen {
 		return set
 	}
@@ -100,7 +100,7 @@ func (h *nsec3Hashes) nsec3sOf(z *dnssec.Zone) *nsec3Set {
 	}
 	h.sets[z] = set
 	index := map[nsec3Params]int{}
-	for _, c := range nsec3Handlers(z) {
+	for _, c := range nsec3Handlers(z, zoneName) {
 		p := nsec3Params{iterations: c.h.Iterations, salt: string(c.h.Salt)}
 		i, seen := index[p]
 		if !seen {

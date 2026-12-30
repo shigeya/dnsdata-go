@@ -158,27 +158,11 @@ func (n *NSEC3) ProvesNoData(qtype uint16) bool {
 }
 
 // ProvesNoDS reports whether n's type bitmap has the shape of a signed
-// no-DS delegation (NS present, DS absent, SOA absent). Like its NSEC
+// no-DS delegation (NS present; DS, SOA and CNAME absent). Like its NSEC
 // counterpart, this is bitmap-only — the caller must additionally
 // confirm n is a matching or covering NSEC3 for the child name.
 func (n *NSEC3) ProvesNoDS() bool {
-	if n == nil {
-		return false
-	}
-	hasNS := false
-	hasDS := false
-	hasSOA := false
-	for _, t := range n.CoveredTypes {
-		switch t {
-		case types.TypeNS:
-			hasNS = true
-		case types.TypeDS:
-			hasDS = true
-		case types.TypeSOA:
-			hasSOA = true
-		}
-	}
-	return hasNS && !hasDS && !hasSOA
+	return n != nil && bitmapProvesNoDS(n)
 }
 
 // ComputeNSEC3Hash hashes name per RFC 5155 §5 with the given salt and

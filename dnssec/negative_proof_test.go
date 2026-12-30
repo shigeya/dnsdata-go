@@ -82,6 +82,7 @@ func TestNSEC_ProvesNoDS(t *testing.T) {
 		{"apex (SOA present)", "next.example. NS SOA RRSIG NSEC", false},
 		{"DS present", "next.example. NS DS RRSIG NSEC", false},
 		{"no NS", "next.example. A RRSIG NSEC", false},
+		{"CNAME present", "next.example. NS CNAME RRSIG NSEC", false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

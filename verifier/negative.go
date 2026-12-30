@@ -37,7 +37,7 @@ func (v *Verifier) proveNoDS(parent *dnssec.Zone, parentName, childName string, 
 
 // proveNoDSWithNSEC searches parent for a single NSEC RR whose owner
 // matches childName AND whose bitmap has the no-DS shape (NS without
-// DS or SOA). That NSEC must verify against the parent's keys.
+// DS, SOA or CNAME). That NSEC must verify against the parent's keys.
 func (v *Verifier) proveNoDSWithNSEC(parent *dnssec.Zone, parentName, childName string, w *work) (bool, string) {
 	for _, rr := range parent.FindRRSet(childName, types.TypeNSEC) {
 		nsec, ok := parent.Handler(rr).(*dnssec.NSEC)
@@ -65,7 +65,7 @@ func (v *Verifier) proveNoDSWithNSEC(parent *dnssec.Zone, parentName, childName 
 // The code is [CodeNoDS] for a matching denial and [CodeOptOut] for an
 // Opt-Out span, empty when neither is proven.
 func (v *Verifier) proveNoDSWithNSEC3(parent *dnssec.Zone, parentName, childName string, w *work) (code, reason string) {
-	nsec3s := w.hashes.nsec3sOf(parent)
+	nsec3s := w.hashes.nsec3sOf(parent, parentName)
 
 	// Matching denial: owner-hash == hash(childName).
 	for _, c := range nsec3s.matching(childName) {
@@ -123,6 +123,14 @@ func isDelegation(n typeBitmap, zoneName, owner string) bool {
 // DNAME, which redirects them (RFC 6840 §4.1, RFC 5155 §8.3).
 func deniesBelow(n typeBitmap, zoneName, owner string) bool {
 	return !n.CoversType(types.TypeDNAME) && !isDelegation(n, zoneName, owner)
+}
+
+// enclosesNames reports whether n, an NSEC3 matching a name, can be the one
+// of a closest encloser: neither with DNAME, nor with NS and without SOA
+// (RFC 5155 §8.3). Unlike [deniesBelow] that holds at the apex as well, where
+// the SOA has to be.
+func enclosesNames(n typeBitmap) bool {
+	return !n.CoversType(types.TypeDNAME) && (!n.CoversType(types.TypeNS) || n.CoversType(types.TypeSOA))
 }
 
 // deniesTypeAt reports whether n can deny qtype at owner. At a zone cut
@@ -234,12 +242,32 @@ const maxNSEC3Iterations = 50
 // nsec3HashSHA1 is the only NSEC3 hash algorithm defined (RFC 5155 §11).
 const nsec3HashSHA1 = 1
 
-// nsec3Handlers walks z and returns every NSEC3 record with its
-// decoded owner-hash. Records whose owner cannot be base32hex-decoded
-// are silently skipped (they cannot participate in proofs anyway), and
+// nsec3HashOctets is the size of a SHA-1 hash, and nsec3HashLetters that of
+// the label it is written as in base32hex (RFC 5155 §1.3).
+const (
+	nsec3HashOctets  = 20
+	nsec3HashLetters = 32
+)
+
+// nsec3OwnerHash returns the hash that the first label of owner is, the
+// owner of an NSEC3 of the zone named zoneName: one label, of a whole hash,
+// below the apex (RFC 5155 §3, §8.3). ok is false for any other name.
+func nsec3OwnerHash(owner, zoneName string) (hash []byte, ok bool) {
+	labels := canonLabelsTrim(owner)
+	if len(labels) != labelCount(zoneName)+1 || len(labels[0]) != nsec3HashLetters || !isStrictSubdomain(owner, zoneName) {
+		return nil, false
+	}
+	hash, err := dnssec.OwnerHashFromName(owner)
+	return hash, err == nil && len(hash) == nsec3HashOctets
+}
+
+// nsec3Handlers walks z, an answer of the zone named zoneName, and returns
+// every NSEC3 record with its decoded owner-hash. Records whose owner is not
+// that of an NSEC3 of the zone, or whose next hash is not a whole one, are
+// silently skipped (they cannot participate in proofs, UF-072), and
 // so are those with an unknown hash algorithm or flag (RFC 5155 §8.1,
 // §8.2) or more iterations than [maxNSEC3Iterations].
-func nsec3Handlers(z *dnssec.Zone) []nsec3Candidate {
+func nsec3Handlers(z *dnssec.Zone, zoneName string) []nsec3Candidate {
 	var out []nsec3Candidate
 	for _, rr := range z.AllRecords() {
 		if rr.Type != types.TypeNSEC3 {
@@ -249,8 +277,8 @@ func nsec3Handlers(z *dnssec.Zone) []nsec3Candidate {
 		if !ok || h.HashAlgorithm != nsec3HashSHA1 || h.Flags > maxNSEC3Flags || h.Iterations > maxNSEC3Iterations {
 			continue
 		}
-		ownerHash, err := dnssec.OwnerHashFromName(rr.Label)
-		if err != nil {
+		ownerHash, ok := nsec3OwnerHash(rr.Label, zoneName)
+		if !ok || len(h.NextHashedOwner) != nsec3HashOctets {
 			continue
 		}
 		out = append(out, nsec3Candidate{owner: rr.Label, ownerHash: ownerHash, h: h})

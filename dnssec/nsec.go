@@ -149,29 +149,21 @@ func bitmapProvesNoData(n interface{ CoversType(uint16) bool }, qtype uint16) bo
 // "no-DS, signed delegation" NSEC at the parent: NS bit present, DS bit
 // absent, and SOA bit absent. The presence of SOA would mean this is
 // actually a zone apex NSEC, not a delegation point, and the absence of
-// NS would mean the parent never delegated at all.
+// NS would mean the parent never delegated at all. A CNAME is never at a
+// delegation, and with one the bitmap denies no type (RFC 6840 §4.3,
+// RFC 5155 §8.6; UF-072).
 //
 // Callers must additionally verify that this NSEC's owner equals the
 // delegated child name (matching denial), or that its range covers the
 // child name (covering denial); ProvesNoDS only inspects the bitmap.
 func (n *NSEC) ProvesNoDS() bool {
-	if n == nil {
-		return false
-	}
-	hasNS := false
-	hasDS := false
-	hasSOA := false
-	for _, t := range n.CoveredTypes {
-		switch t {
-		case types.TypeNS:
-			hasNS = true
-		case types.TypeDS:
-			hasDS = true
-		case types.TypeSOA:
-			hasSOA = true
-		}
-	}
-	return hasNS && !hasDS && !hasSOA
+	return n != nil && bitmapProvesNoDS(n)
+}
+
+// bitmapProvesNoDS is ProvesNoDS for the type bitmap of n, an NSEC or NSEC3.
+func bitmapProvesNoDS(n interface{ CoversType(uint16) bool }) bool {
+	return n.CoversType(types.TypeNS) && !n.CoversType(types.TypeDS) &&
+		!n.CoversType(types.TypeSOA) && !n.CoversType(types.TypeCNAME)
 }
 
 // WireBody emits `rdlen(2) + next_domain_wire + type_bitmap`. The next

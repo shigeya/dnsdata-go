@@ -113,7 +113,7 @@ func (v *Verifier) proveQnameNonExistence(z *dnssec.Zone, zoneName, nextCloser s
 		}
 	}
 	// NSEC3.
-	if c := v.findCoveringNSEC3(z, zoneName, w.hashes.nsec3sOf(z), nextCloser, w); c != nil {
+	if c := v.findCoveringNSEC3(z, zoneName, w.hashes.nsec3sOf(z, zoneName), nextCloser, w); c != nil {
 		return true, fmt.Sprintf("NSEC3 at %s covers hash of next-closer %s", c.owner, nextCloser), c.optOutSpan(nextCloser)
 	}
 	return false, "", nil
