@@ -74,7 +74,9 @@ func (v *Verifier) signedTTL(ttl uint32, sigs []*dnssec.RRSig) uint32 {
 	}
 	var longest int64
 	for _, sig := range sigs {
-		longest = max(longest, min(int64(sig.OriginalTTL), sig.Expire-now.Unix()))
+		// The time left, of times of 32 bits that start again at 0 (UF-070).
+		left := int32(uint32(sig.Expire) - uint32(now.Unix()))
+		longest = max(longest, min(int64(sig.OriginalTTL), int64(left)))
 	}
 	return uint32(min(int64(ttl), longest))
 }

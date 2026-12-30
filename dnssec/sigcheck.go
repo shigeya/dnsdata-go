@@ -150,13 +150,20 @@ func (z *Zone) validityStatus(rrsig *RRSig) SigStatus {
 	}
 	t := z.now().Unix()
 	switch {
-	case t < rrsig.Inception:
+	case t < 0 || serialSub(t, rrsig.Inception) < 0:
 		return SigNotYetValid
-	case t > rrsig.Expire:
+	case serialSub(rrsig.Expire, t) < 0:
 		return SigExpired
 	}
 	return SigVerified
 }
+
+// serialSub returns a - b, two times in seconds, in the serial number
+// arithmetic of RFC 1982, in which the 32-bit times of an RRSIG are compared
+// (RFC 4034 §3.1.5): b is before the times up to 2^31 - 1 seconds after it,
+// also where the 32 bits start again at 0, in 2106 (UF-070). Of two times
+// 2^31 seconds apart, which have no order, a counts as the one before.
+func serialSub(a, b int64) int32 { return int32(uint32(a) - uint32(b)) }
 
 // signerContains reports whether rrsig may authenticate the RRset at
 // name, judged from the names alone: name is at or below the Signer's
