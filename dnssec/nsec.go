@@ -119,15 +119,16 @@ func (n *NSEC) CoversName(owner, qname string) bool {
 // ProvesNoData reports whether n's bitmap is consistent with a NODATA
 // proof for qtype: the bitmap does NOT cover qtype, AND it does NOT
 // cover CNAME (because a CNAME would otherwise have produced an
-// answer rather than NODATA, RFC 4035 §5.4). For NSEC and RRSIG, which
-// are next to a CNAME (RFC 4035 §2.5), only their own bit counts.
+// answer rather than NODATA, RFC 4035 §5.4). It is false for NSEC and
+// RRSIG: a name with an NSEC has both, whatever the bitmap says, which is
+// not to be looked at for them (RFC 4035 §5.4; UF-074).
 //
 // The caller must separately confirm that the NSEC's owner equals
 // qname (a matching denial) — that is what makes the absence of qtype
 // in the bitmap a statement about qname rather than about some
 // neighbour.
 func (n *NSEC) ProvesNoData(qtype uint16) bool {
-	if n == nil {
+	if n == nil || qtype == types.TypeNSEC || qtype == types.TypeRRSIG {
 		return false
 	}
 	return bitmapProvesNoData(n, qtype)

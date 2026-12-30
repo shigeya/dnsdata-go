@@ -117,6 +117,16 @@ func TestNSEC_ProvesNoData(t *testing.T) {
 			t.Errorf("ProvesNoData(%d) = %v, want %v (%s)", c.qtype, got, c.want, c.why)
 		}
 	}
+	// The bits of NSEC and RRSIG are not looked at (RFC 4035 §5.4).
+	without, err := dnssec.ParseNSEC(nil, "next.example. A")
+	if err != nil {
+		t.Fatalf("ParseNSEC: %v", err)
+	}
+	for _, qtype := range []uint16{0x2f /* NSEC */, 0x2e /* RRSIG */} {
+		if without.ProvesNoData(qtype) {
+			t.Errorf("ProvesNoData(%d) = true for an NSEC without the bit, want false", qtype)
+		}
+	}
 }
 
 func TestNSEC_ProvesNoData_WithCNAMEInBitmap(t *testing.T) {

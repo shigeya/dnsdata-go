@@ -7,7 +7,6 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"testing"
 	"time"
 
@@ -62,9 +61,6 @@ type answersWant struct {
 	NegativeReason string   `json:"negativeReason,omitempty"`
 }
 
-// answersToCome are the kinds of cases that the next changes are for.
-var answersToCome = []string{"bitmap"}
-
 var answersPath = filepath.Join("..", "testdata", "verifier_answers.json")
 
 func TestSharedAnswers(t *testing.T) {
@@ -85,9 +81,6 @@ func TestSharedAnswers(t *testing.T) {
 	}
 	for _, c := range file.Cases {
 		t.Run(c.Name, func(t *testing.T) {
-			if kind, _, _ := strings.Cut(c.Name, ":"); slices.Contains(answersToCome, kind) {
-				t.Skip("not decided this way yet")
-			}
 			for _, mode := range []verifier.CutDiscovery{verifier.CutByLabel, verifier.CutBySigner} {
 				// The records come out of a zone in no fixed order.
 				for i := 0; i < 8 && !t.Failed(); i++ {
