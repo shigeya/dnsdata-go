@@ -4,6 +4,73 @@ All notable changes to dnsdata-go are recorded here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed: look at these before you upgrade
+
+- **The numbers of `dnssec.SigStatus` are others** (UF-060). `SigInvalid` is 0
+  and `SigVerified` the last, so that a status nobody has set does not read as
+  verified. Code that uses the names need only be compiled again. **Code that
+  keeps or compares the numbers must be changed, and the compiler does not
+  point to it.** The strings, which the JSON of a Result has, are the same.
+- **The value of a numbered SvcParamKey is text, no longer hexadecimal**
+  (UF-058), as RFC 9460 §2.1 has it. **`key667=ab` in a zone was the octet 0xab
+  and is now the two octets of `ab`, without an error.** Write `key667=\171`
+  for the former, and expect text when you read such a value of a received SVCB
+  or HTTPS record. Keys with a name (`alpn`, `port`, `ech`, …) and the
+  validation of answers are not concerned.
+- `RecordsCanonical` and `PrintCanonical` return an error for a record of a
+  type without an encoder whose RDATA is known only as text; two of them were
+  taken for one (UF-059). Register the handlers of the types
+  (`RegisterHandlers`), or write the RDATA in generic form (`\#`).
+- Text that a record or a name cannot hold is an error, where it was changed or
+  cut before: a number above the largest of its field in MX, SOA, SRV and CAA
+  records and in a TTL (UF-049), a name with an empty label (`a..b.`) or a
+  character outside ASCII and a CAA tag with one (UF-051), an IPv4-mapped IPv6
+  address in an A record or an `ipv4hint` (UF-052), and `nan`, `inf`, exponents
+  and sizes above 90,000,000.00 m in a LOC record (UF-050). `Validate` returns
+  `ErrInvalidQName` for such a name, and for one of more than 255 octets,
+  before any query. `NewResourceRecord` refuses a type or class above 65535.
+  `ReadStringStrict` refuses an unknown type in the type list of an NSEC, NSEC3
+  or CSYNC record (UF-061).
+
+### Changed: validation
+
+No answer that was not validated before is Secure now, but for a signature
+whose period includes the year 2106. Some records that a zone should not have
+are not used any more.
+
+- Only records of class IN are used (UF-069). **A resolver of your own that
+  does not set the class of its records has to set it (1).** `FindRRSIGs` does
+  not return an RRSIG of another class than the RRset.
+- The times of a signature are compared as serial numbers (UF-070, RFC 4034
+  §3.1.5). One that expires more than 2^31 seconds (68 years) from now is
+  Bogus, `sig-expired`.
+- `ttl` and `negativeTtl` in the JSON of a Result can be smaller: the TTL of
+  the RRSIG limits them as well (UF-071, RFC 4035 §5.3.3).
+- An NSEC3 whose owner or next hash is malformed takes no part in a proof, and
+  a delegation with a CNAME is not proven to have no DS. `ProvesNoDS` returns
+  false when CNAME is listed (UF-072).
+- Where a zone has signed NSEC or NSEC3 records that contradict each other, the
+  outcome is the same in every run (UF-073).
+- The bits of NSEC and RRSIG in an NSEC are not looked at (UF-074, RFC 4035
+  §5.4): `ProvesNoData` of an NSEC returns false for both types.
+
+### Fixed
+
+- The Content-Type of a DoH response is compared as a media type: in any case,
+  and as a whole (UF-046).
+- `[::1]` without a port is a server address for the auth and DoT clients
+  (UF-055).
+- `ReadString` reads CR LF line ends without the CR (UF-047), and relative
+  names under `$ORIGIN .` (UF-053).
+- An escaped comma in an `alpn` value is read (UF-058).
+- The value of a LOC record out of range does not depend on the architecture
+  (UF-050).
+- A received CAA record with a tag that is not plain text is presented in
+  generic form, which reads back (UF-051).
+- `$ORIGIN` and the `-type` of `dnsview` take ASCII letters only (UF-062).
+
 ## [0.24.0] — 2026-12-29
 
 A security release, together with dnsdata-js and dnsdata-rs: a key that its

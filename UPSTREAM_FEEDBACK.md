@@ -95,6 +95,36 @@ work shows as v0.4.0.
 | [UF-042](#uf-042) | Without a usable time the validity of signatures is not checked: `WithClock(nil)` in Go, a `now` that returns an invalid `Date` in dnsdata-js. Fixed: the system clock, and a `TypeError` | `dnssec/dnssec_zone.ts` | bug (security) | fixed in Go and dnsdata-js; dnsdata-rs not affected | v0.24.0 | v0.24.0 | — |
 | [UF-043](#uf-043) | A DS RRset expanded from a wildcard is used without the proof that RFC 4035 §5.3.4 asks for. Fixed: Bogus without it, as other answers | `verifier/chain.ts::descend_into` | bug (security) | fixed in Go, dnsdata-js and dnsdata-rs | v0.24.0 | v0.24.0 | v0.24.0 |
 | [UF-044](#uf-044) | The time to read a large zone text grows faster than its length. Fixed: it grows with the length | `zone/dns_zone.ts::read_string` | bug (performance) | fixed in Go and dnsdata-js; dnsdata-rs not affected | v0.24.0 | v0.24.0 | — |
+| [UF-045](#uf-045) | The deadline and the abort signal of a DoH query end with the header of the response, so a body that does not arrive is waited for without limit. Fixed: they hold until the body is read | `resolver/doh/client.ts` | bug | fixed in dnsdata-js; Go and dnsdata-rs not affected | — | v0.25.0 | — |
+| [UF-046](#uf-046) | The Content-Type of a DoH response is compared as a prefix and with regard to case. Fixed: as a media type | `resolver/doh/client.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
+| [UF-047](#uf-047) | The lenient reader of zone text does not take CR LF for a line end: dnsdata-js reads no record, Go and dnsdata-rs keep the CR in the value | `zone/dns_zone.ts::read_string` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
+| [UF-048](#uf-048) | The lenient reader of dnsdata-js throws at a line that is no record, where Go and dnsdata-rs skip it | `zone/dns_zone.ts::read_string` | drift | fixed in dnsdata-js; Go and dnsdata-rs not affected | — | v0.25.0 | — |
+| [UF-049](#uf-049) | A number out of range in MX, SOA, SRV, CAA or a TTL is taken for the largest the field holds, and `NewResourceRecord` in Go cuts a type or class to 16 bits. Fixed: an error | `zone/dns_zone.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
+| [UF-050](#uf-050) | The numbers of a LOC record are read in more forms than RFC 1876 has, and one out of range has a result that depends on the architecture (Go) or on the implementation. Fixed: decimal numbers, checked against their range | `zone/rr/loc_rr.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
+| [UF-051](#uf-051) | An empty label is dropped from a name, and a character outside ASCII in a name or a CAA tag is written in different ways. Fixed: both are refused; octets are written as `\DDD` | `wire/dns_wire.ts`, `wire/canonical_name.ts`, `wire/rdata_decoder.ts` | drift | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
+| [UF-052](#uf-052) | The forms of an address that A, `ipv4hint` and `ipv6hint` take differ. Fixed: the same in all three, and no IPv4-mapped address | `wire/ip_parse.ts` | drift | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
+| [UF-053](#uf-053) | Under `$ORIGIN .` the lenient reader makes `www..` of a relative name | `zone/dns_zone.ts::read_string` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
+| [UF-054](#uf-054) | dnsdata-js reads the hexadecimal and base64 of TLSA, SMIMEA, SSHFP, CERT, OPENPGPKEY and SVCB up to the first character that is neither. Fixed: an error (as UF-033) | `zone/octets.ts`, `zone/rr/*.ts` | bug | fixed in dnsdata-js; Go and dnsdata-rs not affected | — | v0.25.0 | — |
+| [UF-055](#uf-055) | The auth and DoT clients make `[[::1]]:53` of `[::1]` without a port | — (dnsdata-js not affected) | bug | fixed in Go and dnsdata-rs; dnsdata-js not affected | v0.25.0 | — | v0.25.0 |
+| [UF-056](#uf-056) | The native DoH client of dnsdata-rs writes a URL with characters outside ASCII into the request as it is. Fixed: refused | — (dnsdata-net) | bug | fixed in dnsdata-rs; Go and dnsdata-js not affected | — | — | v0.25.0 |
+| [UF-057](#uf-057) | In the browser bindings of dnsdata-rs a validation whose signal is aborted returns a Result when the resolver does not look at the signal | — (dnsdata-wasm) | bug | fixed in dnsdata-rs; Go and dnsdata-js not affected | — | — | v0.25.0 |
+| [UF-058](#uf-058) | The value of an SvcParamKey written as a number is read and written as hexadecimal, and `\,` in an `alpn` value is not read. Fixed: values are character-strings (RFC 9460 §2.1, Appendix A). **`key667=ab` now is two octets, not one** | `zone/rr/svcb_rr.ts`, `wire/rdata_svcb.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
+| [UF-059](#uf-059) | The canonical output of a zone takes two records without an encoder for one. Fixed: an error | `zone/dns_zone.ts::records_canonical` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
+| [UF-060](#uf-060) | The zero value of `dnssec.SigStatus` is `SigVerified`. Fixed: `SigInvalid`, which changes the numbers | — (dnsdata-js not affected) | api-shape | fixed in Go; dnsdata-js and dnsdata-rs not affected | v0.25.0 | — | — |
+| [UF-061](#uf-061) | The strict reader leaves a type it does not know out of the type list of an NSEC, NSEC3 or CSYNC record. Fixed: refused | `zone/strict.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
+| [UF-062](#uf-062) | A directive of the strict reader and the type given to a command take a letter outside ASCII for the ASCII letter of its other case (as UF-035) | `zone/strict.ts`, `cli/{dnsview,main}.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
+| [UF-063](#uf-063) | A value that cannot be encoded is an error of the presentation format in dnsdata-js, and of the RDATA in Go and dnsdata-rs. Fixed: the class of the error changes | `zone/dns_zone.ts::get_wire_body` | drift | fixed in dnsdata-js; Go and dnsdata-rs not affected | — | v0.25.0 | — |
+| [UF-064](#uf-064) | The members of a Result of dnsdata-js are in another order, and five texts of `bogusReason` differ. Fixed: byte for byte that of Go | `verifier/result.ts`, `verifier/chain.ts` | drift | fixed in dnsdata-js; Go and dnsdata-rs not affected | — | v0.25.0 | — |
+| [UF-065](#uf-065) | A change to the built-in trust anchors object of dnsdata-js reaches every verifier made later. Fixed: each gets a copy (`builtinRootAnchors()`) | `dnssec/root_anchors.ts` | robustness | fixed in dnsdata-js; Go and dnsdata-rs not affected | — | v0.25.0 | — |
+| [UF-066](#uf-066) | `parseRootAnchors` of dnsdata-js takes members the format does not have and values of another type | `dnssec/root_anchors.ts` | robustness | fixed in dnsdata-js; Go and dnsdata-rs not affected | — | v0.25.0 | — |
+| [UF-067](#uf-067) | The `dnsview` of dnsdata-js refuses `-cd=1` and `-timeout .5s`, which that of Go takes | `cli/dnsview.ts` | drift | fixed in dnsdata-js; Go and dnsdata-rs not affected | — | v0.25.0 | — |
+| [UF-068](#uf-068) | `Zone.print(0)` of dnsdata-js prints nothing, where Go and dnsdata-rs print every type | `zone/dns_zone.ts::print` | drift | fixed in dnsdata-js; Go and dnsdata-rs not affected | — | v0.25.0 | — |
+| [UF-069](#uf-069) | The class of a record is not looked at by the verifier, and an RRSIG of one class is tried on an RRset of another. Fixed: records of class IN only | `verifier/chain.ts`, `dnssec/dnssec_zone.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
+| [UF-070](#uf-070) | The times of an RRSIG are compared as plain numbers, though they start again at 0 in 2106 (RFC 4034 §3.1.5). Fixed: as serial numbers; a signature that expires more than 2^31 seconds from now is `sig-expired` | `dnssec/clock.ts`, `verifier/signed.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
+| [UF-071](#uf-071) | The TTL of an answer is not limited by that of the RRSIG (RFC 4035 §5.3.3). Fixed, so `ttl` and `negativeTtl` can be smaller | `verifier/signed.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
+| [UF-072](#uf-072) | An NSEC3 whose owner or next hash is not a whole hash, or whose owner is not right below the apex, takes part in proofs; a delegation with a CNAME is proven to have no DS | `verifier/negative.ts`, `dnssec/{nsec,nsec3}.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
+| [UF-073](#uf-073) | When a zone has signed NSEC or NSEC3 records that contradict each other, the outcome depends on their order, which in Go is not fixed. Fixed: they are tried in one order | `verifier/{negative,leaf_negative}.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
+| [UF-074](#uf-074) | An NSEC without the bits of NSEC and RRSIG is a proof that the name has none, though the two bits are to be ignored (RFC 4035 §5.4) | `dnssec/nsec.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
 
 UF status legend:
 
@@ -134,6 +164,7 @@ UF status legend:
 | [UP-025](#up-025) | `Result.NegativeSOA` (the signature-verified SOA of a secure negative answer and its RFC 2308 negative-caching TTL) and `AliasStep.TTL`; `resolver/memory` puts the apex SOA in negative answers; shared vectors `negativeSoa` / `aliasTtls` | `verifier/negative_soa.go`, `verifier/alias.go`, `verifier/result.go`, `resolver/memory/answer.go` | landed in all three | main | main | main |
 | [UP-026](#up-026) | Opt-in zone-cut discovery from RRSIG signer names (`WithCutDiscovery(CutBySigner)`; default `CutByLabel`, unchanged): DS asked for at the zone cuts only, not at every label; falls back to the label walk with a `cut-fallback` event; `dnsview -cut-discovery label\|signer` | `verifier/cut.go`, `verifier/chain.go`, `cmd/dnsview/run.go` | landed in all three | main | main | main |
 | [UP-027](#up-027) | Signatures that verified, remembered across `Validate` calls in a `dnssec.VerifiedSignatures` the caller creates (`WithVerifiedSignatures`; off by default): the public-key computation is skipped for those it holds, and every `Result` is the same (DESIGN.md §4 SHOULD #13a) | `dnssec/verified_signatures.go`, `dnssec/sigcheck.go`, `verifier/verifier.go` | landed in all three | v0.23.0 | v0.23.0 | v0.23.0 |
+| [UP-028](#up-028) | The `p256-ring` feature of dnsdata-rs: P-256 signatures checked by `ring`, which has assembly, instead of the `p256` crate. Off by default, no effect on `wasm32`, the same results | dnsdata-rs `dnssec/p256_verify.rs` | landed in dnsdata-rs; Go and dnsdata-js have assembly already | — | — | v0.25.0 |
 
 UP status legend:
 
@@ -552,7 +583,7 @@ Wrapping the inner error with `%w` alone would go too far the other way: the HTT
 
 **dnsdata-rs:** not affected. Its verifier maps the caller's deadline to `ChainTimeout` for the DoH, DoT and auth clients alike, and a client's own timeout to a transport error.
 
-**dnsdata-js:** not affected. Its verifier checks the caller's `AbortSignal` (`signal.aborted`) whatever the error, so the caller's deadline is `VerifierChainTimeoutError`; the DoH client's own timeout is wrapped in `DoHTransportError` and stays `VerifierResolverError`. Test `tests/resolver/doh/resolve.spec.ts` ("DoH query cut short, through the verifier") pins both (dnsdata-js `042a48d`, no source change).
+**dnsdata-js:** not affected. Its verifier checks the caller's `AbortSignal` (`signal.aborted`) whatever the error, so the caller's deadline is `VerifierChainTimeoutError`; the DoH client's own timeout is wrapped in `DoHTransportError` and stays `VerifierResolverError`. (Another fault of the deadline in its DoH client, once the header has arrived, is UF-045.) Test `tests/resolver/doh/resolve.spec.ts` ("DoH query cut short, through the verifier") pins both (dnsdata-js `042a48d`, no source change).
 
 **Tracking:** fixed in Go (on main); dnsdata-rs and dnsdata-js not affected.
 
@@ -991,6 +1022,428 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 **Fix.** The time grows with the length. The records read are the same. Tests: `zone/large_test.go`, dnsdata-js `tests/zone/large.spec.ts`.
 
 **Tracking:** fixed in Go and dnsdata-js v0.24.0; dnsdata-rs not affected.
+
+---
+
+## UF-045
+
+### The deadline of a DoH query in dnsdata-js ended with the response header
+
+**TS source:** `packages/core/src/resolver/doh/client.ts`.
+
+**Problem.** `timeout_ms` and the caller's `AbortSignal` were let go once `fetch` had returned, which it does when the header is there. A provider whose body came late or stopped was waited for without limit, and the next one was not tried (DESIGN.md §4, MUST 6). UF-015 says that dnsdata-js was not affected by the fault recorded there: that is right for the error, and this is another one, of the same client.
+
+**Fix.** Both hold until the body has been read, as in Go and dnsdata-rs. Tests: `tests/resolver/doh/`.
+
+**Tracking:** fixed in dnsdata-js v0.25.0; Go and dnsdata-rs not affected.
+
+---
+
+## UF-046
+
+### The Content-Type of a DoH response was compared as a prefix
+
+**Source:** Go `resolver/doh/client.go`; dnsdata-js `resolver/doh/client.ts`; dnsdata-rs `resolver/message.rs::is_dns_message`, which dnsdata-net and dnsdata-wasm use.
+
+**Problem.** `Application/DNS-Message` was refused, though media types have no regard to case (RFC 9110 §8.3.1), and `application/dns-messagexyz` was accepted.
+
+**Fix.** The type before any parameter is compared as a whole, in any case.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0.
+
+---
+
+## UF-047
+
+### CR LF line ends in the lenient reader
+
+**Source:** Go `zone/zone.go::ReadString`; dnsdata-js `zone/dns_zone.ts::read_string`; dnsdata-rs `zone/reader.rs::read_string`.
+
+**Problem.** dnsdata-js read no record from a text with CR LF line ends, and did not say so. Go and dnsdata-rs read it and kept the CR at the end of some values. The strict reader was right in all three.
+
+**Fix.** CR LF ends a line, as LF does.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0.
+
+---
+
+## UF-048
+
+### A line that is no record stopped the lenient reader of dnsdata-js
+
+**TS source:** `packages/core/src/zone/dns_zone.ts::read_string`.
+
+**Problem.** An unknown type, another class or a TTL out of range made `read_string` throw, and the records after that line were not read.
+
+**Fix.** The line is skipped, as in Go and dnsdata-rs. `read_string_strict` is the one that reports it.
+
+**Tracking:** fixed in dnsdata-js v0.25.0; Go and dnsdata-rs not affected.
+
+---
+
+## UF-049
+
+### Numbers out of range were cut to the field
+
+**Source:** Go `zone/rr.go`, `zone/zone.go`; dnsdata-js `zone/dns_zone.ts`; dnsdata-rs `zone/{builtin,reader,text}.rs`.
+
+**Problem.** A preference, port, serial or other number of an MX, SOA, SRV or CAA record above the largest of its field, and a TTL or `$TTL` above it, was taken for that largest value, so a mistake in a zone gave another record without a word. After the last number of a SOA further text was passed over. `NewResourceRecord` took 65537 for type 1.
+
+**Fix.** They are errors: `ReadStringStrict` reports the line, `ReadString` skips a line whose TTL is out of range, and a record with such a value fails when it is encoded. The largest value of each field and the one above it are in `testdata/rdata_from_text.json`.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0.
+
+---
+
+## UF-050
+
+### LOC: forms of a number, and the range of size and precision
+
+**Source:** Go `zone/loc.go`; dnsdata-js `zone/rr/loc_rr.ts`; dnsdata-rs `zone/loc.rs`.
+
+**Problem.** The numbers were read by the number parser of each language, so `nan`, `inf`, an exponent and hexadecimal were taken in some. A number too large for an integer was converted before its range was looked at, which in Go gives another result on amd64 than on arm64. dnsdata-js rounded the half of a negative number the other way, a difference of 1 cm.
+
+**Fix.** Decimal numbers only (RFC 1876 §3); size and precision from 0 to 90,000,000.00 m; the range is checked first; a half is rounded away from zero.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0.
+
+---
+
+## UF-051
+
+### Empty labels and characters outside ASCII
+
+**Source:** Go `wire/`, `internal/dnsname`, `verifier/verifier.go::Validate`; dnsdata-js `wire/{dns_wire,canonical_name,escape,rdata_decoder}.ts`; dnsdata-rs `wire/`.
+
+**Problem.** `a..b.` became `a.b.`, another name. A character outside ASCII in a name or a CAA tag was one octet here and its UTF-8 form there. A CAA record received with a tag that is not plain text had a value that did not encode to the RDATA it came from.
+
+**Fix.** Both are refused in text. An octet above 0x7f is written as `\DDD` (RFC 1035 §5.1); a name in another script has to be given as its A-label. `Validate` returns `ErrInvalidQName` for a name without a wire form, one of more than 255 octets included, before any query. A CAA record with such a tag is presented in generic form (RFC 3597 §5). dnsdata-rs has two more members of `wire::Error`, `EmptyLabel` and `NotAscii`.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0.
+
+---
+
+## UF-052
+
+### Forms of an address in A records and SVCB hints
+
+**Source:** Go `zone/rr.go`, `zone/svcb.go`; dnsdata-js `wire/ip_parse.ts`; dnsdata-rs `zone/{builtin,svcb}.rs`.
+
+**Problem.** Go and dnsdata-rs took `::ffff:192.0.2.1` for an A record and an `ipv4hint`; dnsdata-js took `192.0.2.01`. The three did not agree on an `ipv6hint` with an IPv4-mapped address either.
+
+**Fix.** An IPv4 address is four decimal numbers without a zero in front (RFC 6943 §3.1.1). An `ipv6hint` takes an IPv6 address that ends in an IPv4 one (`2001:db8::192.0.2.1`), but no IPv4-mapped address, which belongs in an `ipv4hint`.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0.
+
+---
+
+## UF-053
+
+### A relative name under `$ORIGIN .`
+
+**Source:** Go `zone/zone.go::ReadString`; dnsdata-js `zone/dns_zone.ts::read_string`; dnsdata-rs `zone/reader.rs::read_string`.
+
+**Problem.** `www` under the root became `www..`, a name with an empty label.
+
+**Fix.** `www.`, as in the strict reader.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0.
+
+---
+
+## UF-054
+
+### Malformed hexadecimal and base64 in dnsdata-js
+
+**TS source:** `packages/core/src/zone/octets.ts` and `zone/rr/{dane,sshfp,cert,openpgpkey,svcb}_rr.ts`.
+
+**Problem.** The digest, key or certificate of a TLSA, SMIMEA, SSHFP, CERT, OPENPGPKEY or SVCB record given as text was read up to the first character that does not belong there, so a shorter one was encoded. UF-033 is the same for the DNSSEC types.
+
+**Fix.** It is an error, as in Go and dnsdata-rs.
+
+**Tracking:** fixed in dnsdata-js v0.25.0; Go and dnsdata-rs not affected.
+
+---
+
+## UF-055
+
+### An IPv6 address in brackets without a port
+
+**Source:** Go `resolver/auth/`, `resolver/dot/` (`NormalizeAddr`); dnsdata-rs `dnsdata-net`.
+
+**Problem.** `[::1]` became `[[::1]]:53`, which no server has.
+
+**Fix.** `[::1]:53`, and port 853 for DoT.
+
+**Tracking:** fixed in Go and dnsdata-rs v0.25.0; dnsdata-js not affected.
+
+---
+
+## UF-056
+
+### A DoH URL outside ASCII in dnsdata-rs
+
+**Source:** dnsdata-rs `dnsdata-net`, the DoH client.
+
+**Problem.** The path of a provider's URL went into the request line as it was given.
+
+**Fix.** A URL with a character outside ASCII is refused; write it as `%XX`.
+
+**Tracking:** fixed in dnsdata-rs v0.25.0; Go and dnsdata-js not affected.
+
+---
+
+## UF-057
+
+### An aborted validation in the browser bindings of dnsdata-rs
+
+**Source:** dnsdata-rs `dnsdata-wasm/src/verifier.rs`.
+
+**Problem.** With a resolver of the caller's own that does not look at the `AbortSignal`, a validation whose signal was aborted went on and returned a Result.
+
+**Fix.** It ends with `VerifierChainTimeoutError`, as in dnsdata-js.
+
+**Tracking:** fixed in dnsdata-rs v0.25.0; Go and dnsdata-js not affected.
+
+---
+
+## UF-058
+
+### The values of SVCB and HTTPS parameters
+
+**Source:** Go `zone/svcb.go`, `wire/rdata_svcb.go`; dnsdata-js `zone/rr/svcb_rr.ts`, `wire/rdata_svcb.ts`, `zone/character_string.ts`; dnsdata-rs `zone/svcb.rs`, `wire/rdata_svcb.rs`.
+
+**Problem.** The value of an SvcParam is a character-string (RFC 9460 §2.1, Appendix A). That of a key written as `keyNNNNN` was read, and presented, as hexadecimal. The escaped comma of a value that is a list (`alpn="a\\,b"`) was not read. In dnsdata-js the names of properties that every object has, such as `constructor`, were taken for the names of keys and of CERT types.
+
+**Fix.** Values are character-strings, quoted or bare, with their escapes; the lists follow Appendix A.1, and an `alpn` id has 1 to 255 octets. A received value is presented the same way, with white space and what cannot be printed as `\DDD`.
+
+**What a user has to change.** A zone with hexadecimal after `keyNNNNN=`. **Such a value is not an error now but another value**: `key667=ab` was the octet 0xab and is the two octets of `ab`. Write `key667=\171` for the former. Names with a value of their own (`alpn`, `port`, `ech`, …) and the validation of received records are not concerned.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0.
+
+---
+
+## UF-059
+
+### Records without an encoder in the canonical output
+
+**Source:** Go `zone/canonical.go::RecordsCanonical`, `PrintCanonical`; dnsdata-js `zone/dns_zone.ts::records_canonical`; dnsdata-rs `zone/canonical.rs::records_canonical`.
+
+**Problem.** A record of a type without a handler, given as text, has no RDATA octets. The canonical output compared two of them by those octets and left one out as a duplicate (RFC 4034 §6.3).
+
+**Fix.** An error that names the type. Register the handlers of the types, or write the RDATA in generic form (`\#`).
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0.
+
+---
+
+## UF-060
+
+### The zero value of `SigStatus`
+
+**Source:** Go `dnssec/sigcheck.go`.
+
+**Problem.** `SigVerified` was 0, so a `SigResult` whose status nobody had set read as that of a verified signature. Nothing in this module did so.
+
+**Fix.** `SigInvalid` is 0 and `SigVerified` the last. Code that uses the names need only be compiled again; code that keeps the numbers has to change them. The strings, which the JSON of a Result has, are as before.
+
+**Tracking:** fixed in Go v0.25.0; dnsdata-js uses strings, and dnsdata-rs an enum without a default.
+
+---
+
+## UF-061
+
+### Unknown types in the type list of a record
+
+**Source:** Go `zone/strict.go`; dnsdata-js `zone/strict.ts`; dnsdata-rs `zone/strict.rs`.
+
+**Problem.** A mnemonic that is not known in the type list of an NSEC, NSEC3 or CSYNC record was left out of the record, also by the strict reader, which is to report what it cannot read. dnsdata-js was right for CSYNC.
+
+**Fix.** The strict reader refuses it. `TYPEnnnnn` (RFC 3597) is read as before.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0.
+
+---
+
+## UF-062
+
+### Directives and type arguments outside ASCII
+
+**Source:** Go `zone/strict.go`, `cmd/dnsview`; dnsdata-js `zone/strict.ts`, `cli/{dnsview,main}.ts`; dnsdata-rs `zone/strict.rs`, `dnsview`.
+
+**Problem.** As in UF-035: a letter whose other case is an ASCII letter was read as that letter, in `$ORIGIN` and in the type given to a command.
+
+**Fix.** Only ASCII letters are compared without regard to case.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0.
+
+---
+
+## UF-063
+
+### The class of the error for a value that cannot be encoded, in dnsdata-js
+
+**TS source:** `packages/core/src/zone/dns_zone.ts::get_wire_body`.
+
+**Problem.** `get_wire_body`, and the `cause` of a `DNSZoneParseError`, had the class of an error of the presentation format, where Go has `ErrRDataFormat` and dnsdata-rs its counterpart.
+
+**Fix.** `DNSZoneRDataFormatError`, for a malformed name in the RDATA too, which was a `DNSWireError`. A handler built directly and `get_handler` throw what they did, as `ParseDNSKey` does in Go. `DNSZoneParseError` and `DNSZoneException`, the base class, are unchanged.
+
+**Tracking:** fixed in dnsdata-js v0.25.0; Go and dnsdata-rs not affected.
+
+---
+
+## UF-064
+
+### The Result of dnsdata-js was not written as that of Go
+
+**TS source:** `packages/core/src/verifier/{result,chain,reason}.ts`.
+
+**Problem.** `JSON.stringify` of a Result had the same members and values in another order, and five texts of `bogusReason` were worded differently, the one for a verifier without trust anchors among them.
+
+**Fix.** The order and the texts are those of Go. `tests/verifier/go_parity.spec.ts` compares 147 Results with the text of Go byte for byte. To tell the reasons apart use `reasonCode`, not the text.
+
+**Tracking:** fixed in dnsdata-js v0.25.0; Go and dnsdata-rs not affected.
+
+---
+
+## UF-065
+
+### The built-in trust anchors of dnsdata-js were shared
+
+**TS source:** `packages/core/src/dnssec/root_anchors.ts`.
+
+**Problem.** `BUILTIN_ROOT_ANCHORS` was the object that every verifier without anchors of its own used, so a program that changed it changed them for all.
+
+**Fix.** `builtinRootAnchors()` returns a new copy, which `Verifier` and `loadRootAnchors` use. A change to `BUILTIN_ROOT_ANCHORS` has no effect on a verifier any more.
+
+**Tracking:** fixed in dnsdata-js v0.25.0; Go and dnsdata-rs not affected.
+
+---
+
+## UF-066
+
+### Trust anchor files were read leniently by dnsdata-js
+
+**TS source:** `packages/core/src/dnssec/root_anchors.ts::parseRootAnchors`.
+
+**Problem.** A member that the format does not have, such as a misspelt one, and a value of another type or out of range were passed over.
+
+**Fix.** They are errors, as in Go and dnsdata-rs.
+
+**Tracking:** fixed in dnsdata-js v0.25.0; Go and dnsdata-rs not affected.
+
+---
+
+## UF-067
+
+### Flags of `dnsview` in dnsdata-js
+
+**TS source:** `packages/core/src/cli/dnsview.ts`.
+
+**Problem.** `-cd=1` and `-timeout .5s` were refused.
+
+**Fix.** The spellings of a boolean and of a duration are those of Go's `flag` package.
+
+**Tracking:** fixed in dnsdata-js v0.25.0; Go and dnsdata-rs not affected.
+
+---
+
+## UF-068
+
+### `Zone.print(0)` in dnsdata-js
+
+**TS source:** `packages/core/src/zone/dns_zone.ts::print`.
+
+**Problem.** Type 0 stands for every type in `Zone.Print` of Go, in dnsdata-rs and in `print_canonical` of dnsdata-js. `print(0)` looked for records of type 0 and printed nothing.
+
+**Fix.** It prints every type.
+
+**Tracking:** fixed in dnsdata-js v0.25.0; Go and dnsdata-rs not affected.
+
+---
+
+## UF-069
+
+### The class of the records
+
+**Source:** Go `verifier/chain.go`, `dnssec/zone.go::FindRRSIGs`; dnsdata-js `verifier/chain.ts`, `dnssec/dnssec_zone.ts::find_rrsigs`; dnsdata-rs `verifier/chain.rs`, `dnssec/zone.rs::find_rrsigs`.
+
+**Problem.** An RRset has one class (RFC 2181 §5), and an RRSIG has that of the RRset it covers (RFC 4034 §3). The verifier asks for class IN and took records of any class from the answer.
+
+**Fix.** The verifier leaves out what is not of class IN before anything else looks at an answer, and `FindRRSIGs` returns the RRSIGs of the class of the RRset. A resolver of the caller's own has to set the class of its records (1): with none set, the verifier now sees no records.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0. Shared answers: `testdata/verifier_answers.json`, which has the whole answers of a resolution and the outcome each has to have, here and for the five below.
+
+---
+
+## UF-070
+
+### The validity period and the year 2106
+
+**Source:** Go `dnssec/sigcheck.go`, `verifier/signed.go`; dnsdata-js `dnssec/clock.ts`, `verifier/signed.ts`; dnsdata-rs `dnssec/sigcheck.rs`, `verifier/signed.rs`.
+
+**Problem.** Inception and expiration are seconds since 1970 in 32 bits, and are compared as serial numbers (RFC 4034 §3.1.5, RFC 1982). They were compared as plain numbers, so a signature whose period includes the end of the 32 bits, on 7 February 2106, would not verify.
+
+**Fix.** The difference to the clock is taken in 32 bits. It also follows that a time more than 2^31 seconds (68 years) away is on the other side: a signature that expires later than that from now is `sig-expired`, where it verified before.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0.
+
+---
+
+## UF-071
+
+### The TTL of a validated answer
+
+**Source:** Go `verifier/signed.go::signedTTL`; dnsdata-js `verifier/signed.ts`; dnsdata-rs `verifier/signed.rs::signed_ttl`.
+
+**Problem.** RFC 4035 §5.3.3 limits it to the least of the TTL of the RRset, that of the RRSIG, the original TTL and the time until the signature expires. The second was left out.
+
+**Fix.** It is one of them. With several signatures the one that can be used longest decides, as before. `ttl` in `answer` and `aliases`, and `negativeTtl`, can be smaller.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0.
+
+---
+
+## UF-072
+
+### Malformed NSEC3 records, and a CNAME at a delegation
+
+**Source:** Go `verifier/negative.go`, `dnssec/{nsec,nsec3}.go::ProvesNoDS`; dnsdata-js `verifier/negative.ts`, `dnssec/{nsec,nsec3}.ts`; dnsdata-rs `verifier/negative.rs`, `dnssec/{nsec,nsec3}.rs`.
+
+**Problem.** Only a zone that signs such records is concerned. An NSEC3 took part in a proof with an owner that is not one label below the apex, and with an owner hash or next hash of another length than SHA-1 has (RFC 5155 §3). At the apex, NS without SOA did not rule a closest encloser out (§8.3). An NSEC or NSEC3 with NS and CNAME proved that a delegation has no DS (§8.6).
+
+**Fix.** The records are not used. `ProvesNoDS` is `false` when CNAME is listed. The `nsec3_candidates` of dnsdata-js has a second argument, the name of the zone, that can be left out.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0.
+
+---
+
+## UF-073
+
+### Denials that depended on the order of the records
+
+**Source:** Go `verifier/negative.go`, `verifier/leaf_negative.go`; dnsdata-js `verifier/{negative,leaf_negative}.ts`; dnsdata-rs `verifier/{negative,leaf_negative}.rs`.
+
+**Problem.** A zone that is signed as it should be has one NSEC or NSEC3 for a name, and its records agree. Where they do not, the first that fits decided, in the order of the answer, or in Go in the order of a map, so that two runs could differ.
+
+**Fix.** They are tried by owner name and RDATA, in canonical order. A name is a closest encloser only when no NSEC3 of it that verifies says otherwise.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0.
+
+---
+
+## UF-074
+
+### The bits of NSEC and RRSIG in an NSEC
+
+**Source:** Go `dnssec/nsec.go::ProvesNoData`; dnsdata-js `dnssec/nsec.ts`; dnsdata-rs `dnssec/nsec.rs`.
+
+**Problem.** A name with an NSEC has an NSEC and an RRSIG, whatever its bitmap says, and RFC 4035 §5.4 has the two bits ignored. An NSEC without them, which only a faulty signer makes, was taken for a proof that there is no NSEC or RRSIG.
+
+**Fix.** `ProvesNoData` of an NSEC is `false` for both types. For an NSEC3 it is as before: it does not list NSEC, which a zone with NSEC3 does not have.
+
+**Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0.
 
 ---
 
@@ -2600,6 +3053,24 @@ v, err := verifier.NewVerifier(verifier.WithResolver(r), verifier.WithCache(cach
 **Tests.** In all three: every bit of the key, the data and the signature, and every algorithm, makes another entry; failures are not remembered; both largest numbers at the limit and one above; the window, the signer, the flags, the mode, the DS and the trust anchor are checked with the signature held; every verdict case over NSEC, NSEC3 and Opt-Out, with each record of the answers left out or changed, gives the same `Result` with one set used throughout; the cases of the limit on signature checks, with the signatures remembered; use from several goroutines or threads. No shared vector changes.
 
 **Tracking:** landed in dnsdata-go, dnsdata-js and dnsdata-rs v0.23.0.
+
+---
+
+## UP-028
+
+### P-256 signatures checked by `ring`, on request (dnsdata-rs only)
+
+**Source:** dnsdata-rs `crates/dnsdata/src/dnssec/p256_verify.rs`, the `p256-ring` feature of `dnsdata`, `dnsdata-net` and `dnsview`.
+
+**Why it matters.** Most of the time of a validation is the public-key computation, and most signed zones use P-256 (algorithm 13). The `p256` crate, which is pure Rust, took 371 µs for a signature in the `release` profile and 194 µs in the new `release-fast`; `ring`, which has assembly, takes 47 µs and 46 µs (M1 Ultra).
+
+**API.** None but the feature, which is off by default. It has no effect on `wasm32`, where `ring` is not even a dependency, nor on signing and the other algorithms. Cargo unites the features of one build: when any crate in it turns the feature on, it is on for all.
+
+**The outcome is the same.** CI runs every test with and without the feature, and a test compares the two on values out of range (0, 1, the order, the prime, all ones), a key that is not on the curve, and signatures with one bit changed.
+
+**Go and dnsdata-js.** Nothing to do: the standard library of Go has assembly for P-256, and dnsdata-js uses the `crypto` module of Node, which is OpenSSL.
+
+**Tracking:** landed in dnsdata-rs v0.25.0.
 
 ---
 
