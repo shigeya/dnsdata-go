@@ -3,6 +3,7 @@ package zone_test
 import (
 	"encoding/binary"
 	"errors"
+	"slices"
 	"testing"
 
 	"github.com/shigeya/dnsdata-go/types"
@@ -46,19 +47,38 @@ func TestParseCSYNC_NoTypes(t *testing.T) {
 	}
 }
 
-func TestParseCSYNC_UnknownTypeDropped(t *testing.T) {
-	// TS parity: unknown mnemonics are dropped silently.
-	h, err := zone.ParseCSYNC(nil, "1 0 A FAKETYPE NS")
+// A type without a mnemonic is written TYPEnnn (RFC 7477 §2.1.2, RFC 3597
+// §5). Any other name is an error: without it, the record would say something
+// else (UF-076).
+func TestParseCSYNC_UnknownType(t *testing.T) {
+	for _, v := range []string{"1 0 A FAKETYPE NS", "1 0 FAKETYPE", "1 0 a ns", "1 0 A TYPE65536"} {
+		if h, err := zone.ParseCSYNC(nil, v); !errors.Is(err, zone.ErrPresentationFormat) {
+			t.Errorf("ParseCSYNC(%q) = %+v, %v, want ErrPresentationFormat", v, h, err)
+		}
+	}
+	h, err := zone.ParseCSYNC(nil, "1 0 A TYPE65400 TYPE2")
 	if err != nil {
 		t.Fatalf("ParseCSYNC: %v", err)
 	}
-	if !containsAll(h.CoveredTypes, []uint16{types.TypeA, types.TypeNS}) {
-		t.Errorf("CoveredTypes = %v, want only A NS", h.CoveredTypes)
+	if want := []uint16{types.TypeA, types.TypeNS, 65400}; !slices.Equal(h.CoveredTypes, want) {
+		t.Errorf("CoveredTypes = %v, want %v", h.CoveredTypes, want)
 	}
-	for _, c := range h.CoveredTypes {
-		if c == 0 {
-			t.Errorf("dropped type leaked as 0 into CoveredTypes")
-		}
+}
+
+// The lenient reader keeps the text of the record, and writing it is an error.
+func TestZone_ReadString_CSYNCUnknownType(t *testing.T) {
+	registerAllHandlers()
+	var z zone.Zone
+	if err := z.ReadString("$TTL 60\nx.example. IN CSYNC 1 0 A FAKETYPE\n"); err != nil {
+		t.Fatalf("ReadString: %v", err)
+	}
+	rr := z.FindRR("x.example.", types.TypeCSYNC)
+	if rr == nil {
+		t.Fatal("CSYNC record missing")
+	}
+	var b wire.Builder
+	if err := rr.WireBody(&b); !errors.Is(err, zone.ErrRDataFormat) {
+		t.Errorf("WireBody: %v, want ErrRDataFormat", err)
 	}
 }
 

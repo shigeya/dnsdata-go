@@ -313,8 +313,8 @@ var typeListStart = map[uint16]int{types.TypeNSEC: 1, types.TypeNSEC3: 5, types.
 
 // checkEncodes encodes rr once; an error or an empty encoding (no
 // encoder for the type) rejects the record. So does a mnemonic in a list of
-// types that is not known: the handlers leave it out, and the record would
-// say that the type does not exist.
+// types that is not known: the handlers of NSEC and NSEC3 leave it out, and
+// the record would say that the type does not exist.
 func checkEncodes(rr *ResourceRecord) error {
 	if _, err := encodeRData(rr); err != nil {
 		if errors.Is(err, ErrRDataFormat) || errors.Is(err, ErrPresentationFormat) {

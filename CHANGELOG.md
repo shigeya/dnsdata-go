@@ -4,6 +4,24 @@ All notable changes to dnsdata-go are recorded here. The format
 follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/);
 this project adheres to [Semantic Versioning](https://semver.org/).
 
+## [Unreleased]
+
+### Changed: look at this before you upgrade
+
+- **A type that is not known in a CSYNC record is an error, and no longer left
+  out without a word** (UF-076). `CSYNC 1 0 A NOSUCH` was written as a record for
+  A only, and `CSYNC 1 0 a ns`, in lowercase, as one for no type at all: a parent
+  that acts on it copies less than the zone says. `ParseCSYNC` returns
+  `ErrPresentationFormat`. `ReadString` still reads the zone, and `WireBody` of
+  the record returns `ErrRDataFormat`. Write the types in uppercase, and one
+  without a mnemonic as `TYPEnnnnn` (RFC 3597). `ReadStringStrict` has refused such
+  a record since 0.25.0. Received records and their validation are not concerned.
+
+### Fixed
+
+- `ReadStringStrict` reads a NAPTR record in parentheses over several lines in a
+  file with CR LF; it was refused (UF-077).
+
 ## [0.25.0] — 2026-12-31
 
 Released together with dnsdata-js and dnsdata-rs 0.25.0. The three read and write the text of

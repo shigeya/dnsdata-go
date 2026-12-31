@@ -125,6 +125,9 @@ work shows as v0.4.0.
 | [UF-072](#uf-072) | An NSEC3 whose owner or next hash is not a whole hash, or whose owner is not right below the apex, takes part in proofs; a delegation with a CNAME is proven to have no DS | `verifier/negative.ts`, `dnssec/{nsec,nsec3}.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
 | [UF-073](#uf-073) | When a zone has signed NSEC or NSEC3 records that contradict each other, the outcome depends on their order, which in Go is not fixed. Fixed: they are tried in one order | `verifier/{negative,leaf_negative}.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
 | [UF-074](#uf-074) | An NSEC without the bits of NSEC and RRSIG is a proof that the name has none, though the two bits are to be ignored (RFC 4035 §5.4) | `dnssec/nsec.ts` | bug | fixed in Go, dnsdata-js and dnsdata-rs | v0.25.0 | v0.25.0 | v0.25.0 |
+| [UF-075](#uf-075) | dnsdata-js reads and writes some values otherwise than Go: strings of more than 255 octets in HINFO and NAPTR, the digits of an EUI, white space and missing data in SSHFP, TLSA and SMIMEA, a line end in NAPTR, empty names | `zone/character_string.ts`, `zone/dns_zone.ts`, `zone/rr/{dane,eui,hinfo,naptr,sshfp}_rr.ts` | bug | fixed in dnsdata-js; Go and dnsdata-rs not affected | — | v0.25.1 | — |
+| [UF-076](#uf-076) | The lenient reader and the CSYNC handler leave a type they do not know out of the record (UF-061 was the strict reader). Fixed: an error | — (dnsdata-js not affected) | bug | fixed in Go and dnsdata-rs; dnsdata-js not affected | v0.25.1 | — | v0.25.1 |
+| [UF-077](#uf-077) | The strict reader refuses a NAPTR record in parentheses over several lines in a file with CR LF | — (dnsdata-js not affected) | bug | fixed in Go and dnsdata-rs; dnsdata-js not affected | v0.25.1 | — | v0.25.1 |
 
 UF status legend:
 
@@ -1444,6 +1447,48 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 **Fix.** `ProvesNoData` of an NSEC is `false` for both types. For an NSEC3 it is as before: it does not list NSEC, which a zone with NSEC3 does not have.
 
 **Tracking:** fixed in Go, dnsdata-js and dnsdata-rs v0.25.0.
+
+---
+
+## UF-075
+
+### Values that dnsdata-js reads and writes otherwise
+
+**TS source:** `packages/core/src/zone/character_string.ts`, `zone/dns_zone.ts`, `zone/rr/{dane,eui,hinfo,naptr,sshfp}_rr.ts`.
+
+**Problem.** dnsdata-js was not compared with the values that Go makes, as dnsdata-rs is. It wrote RDATA that does not decode for a HINFO or NAPTR record with a character-string of more than 255 octets, and an empty RDATA for an NS, CNAME, PTR or DNAME record without a name. It read an octet of an EUI48 or EUI64 record that is not two digits (RFC 7043), an SSHFP, TLSA or SMIMEA record without data, and a line end between the strings of a NAPTR record. It refused white space in front of the value of an SSHFP, TLSA or SMIMEA record, and one in parentheses over several lines in a file with CR LF. An unknown type in a CSYNC or RRSIG value was an `UnknownRRTypeError`.
+
+**Fix.** As in Go. The tests of dnsdata-js compare its values with those of Go, from the same files as the tests of dnsdata-rs. The validation of received answers is not concerned.
+
+**Tracking:** fixed in dnsdata-js v0.25.1; Go and dnsdata-rs not affected.
+
+---
+
+## UF-076
+
+### Unknown types in a CSYNC record
+
+**Source:** Go `zone/csync.go::ParseCSYNC`; dnsdata-rs `zone/csync.rs`.
+
+**Problem.** UF-061 made the strict reader refuse a type that is not known in a type list. The lenient reader, and a CSYNC record made from text, still left it out: `1 0 A NOSUCH` was written as a record for A only, and `1 0 a ns` as one for no type at all. A type without a mnemonic is written `TYPEnnnnn` (RFC 7477 §2.1.2, RFC 3597 §5). dnsdata-js was right.
+
+**Fix.** `ParseCSYNC` returns `ErrPresentationFormat`, and `WireBody` of the record `ErrRDataFormat`; dnsdata-rs has their counterparts. The type lists of NSEC and NSEC3 are as they were in all three.
+
+**Tracking:** fixed in Go and dnsdata-rs v0.25.1; dnsdata-js not affected.
+
+---
+
+## UF-077
+
+### NAPTR records over several lines, with CR LF
+
+**Source:** Go `zone/naptr.go`; dnsdata-rs `zone/naptr.rs`.
+
+**Problem.** In parentheses a line end is white space (RFC 1035 §5.1). In a file with CR LF the CR stayed between the strings of a NAPTR record, where only a space and a tab were skipped, and the strict reader refused the record. dnsdata-js was right.
+
+**Fix.** The CR is skipped as well. A line end outside parentheses still ends the record.
+
+**Tracking:** fixed in Go and dnsdata-rs v0.25.1; dnsdata-js not affected.
 
 ---
 

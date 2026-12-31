@@ -169,7 +169,7 @@ func naptrConsumeNumber(s string) (uint64, int, error) {
 // and bytes consumed.
 func naptrConsumeQuoted(s string) (string, int, error) {
 	pos := 0
-	for pos < len(s) && (s[pos] == ' ' || s[pos] == '\t') {
+	for pos < len(s) && isNAPTRBlank(s[pos]) {
 		pos++
 	}
 	if pos >= len(s) || s[pos] != '"' {
@@ -188,8 +188,15 @@ func naptrConsumeQuoted(s string) (string, int, error) {
 		return "", 0, fmt.Errorf("unterminated quoted string")
 	}
 	pos++ // closing quote
-	for pos < len(s) && (s[pos] == ' ' || s[pos] == '\t') {
+	for pos < len(s) && isNAPTRBlank(s[pos]) {
 		pos++
 	}
 	return b.String(), pos, nil
+}
+
+// isNAPTRBlank reports whether c is white space between the strings. The CR
+// is what is left of a CR LF within parentheses (UF-077). An LF is not blank:
+// it ends the record (RFC 1035 §5.1).
+func isNAPTRBlank(c byte) bool {
+	return c == ' ' || c == '\t' || c == '\r'
 }

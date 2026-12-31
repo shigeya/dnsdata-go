@@ -1,8 +1,10 @@
 package zone_test
 
 import (
+	"bytes"
 	"encoding/binary"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/shigeya/dnsdata-go/types"
@@ -79,6 +81,48 @@ func TestParseNAPTR_Malformed(t *testing.T) {
 		`10 100 "s" "SIP+D2U" "" `,      // missing replacement
 		`10 100 "s" "SIP+D2U" "unterm `, // unterminated quote
 	} {
+		if _, err := zone.ParseNAPTR(nil, v); !errors.Is(err, zone.ErrPresentationFormat) {
+			t.Errorf("ParseNAPTR(%q) err = %v, want ErrPresentationFormat", v, err)
+		}
+	}
+}
+
+// In parentheses a line end is white space (RFC 1035 §5.1), also in a file
+// with CR LF (UF-077).
+func TestNAPTR_InParentheses(t *testing.T) {
+	registerAllHandlers()
+	want := wireBodyOf(t, newRR(t, "x.example.", 60, "IN", "NAPTR", `1 2 "f" "s" "r" x.example.`))
+	readers := map[string]func(*zone.Zone, string) error{
+		"ReadString": (*zone.Zone).ReadString, "ReadStringStrict": (*zone.Zone).ReadStringStrict,
+	}
+	for _, value := range []string{
+		"1 2 \"f\" (\n \"s\"\n \"r\" x.example. )",
+		"( 1\n 2\n \"f\"\n\t\"s\" \"r\"\n x.example.\n )",
+		"1 2 (\n\"f\"\n\"s\"\n\"r\"\nx.example.\n)",
+	} {
+		for _, text := range []string{value, strings.ReplaceAll(value, "\n", "\r\n")} {
+			for name, read := range readers {
+				var z zone.Zone
+				if err := read(&z, "$TTL 60\nx.example. IN NAPTR "+text+"\n"); err != nil {
+					t.Errorf("%s(%q): %v", name, text, err)
+					continue
+				}
+				rr := z.FindRR("x.example.", types.TypeNAPTR)
+				if rr == nil {
+					t.Errorf("%s(%q): no record", name, text)
+					continue
+				}
+				if got := wireBodyOf(t, rr); !bytes.Equal(got, want) {
+					t.Errorf("%s(%q) = %x, want %x", name, text, got, want)
+				}
+			}
+		}
+	}
+}
+
+// Without parentheses a line end ends the record.
+func TestParseNAPTR_LineEnd(t *testing.T) {
+	for _, v := range []string{"1 2 \"f\"\n\"s\" \"r\" .", "1 2 \"f\" \"s\"\r\n\"r\" ."} {
 		if _, err := zone.ParseNAPTR(nil, v); !errors.Is(err, zone.ErrPresentationFormat) {
 			t.Errorf("ParseNAPTR(%q) err = %v, want ErrPresentationFormat", v, err)
 		}

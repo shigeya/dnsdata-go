@@ -28,8 +28,8 @@ import (
 // NSEC3); we reuse [wire.EncodeTypeBitmap].
 //
 // Presentation format: `soa_serial flags type1 type2 ...` — e.g.
-// `66 3 A NS AAAA`. Unknown type mnemonics are silently dropped to mirror
-// the TS handler.
+// `66 3 A NS AAAA`. A type without a mnemonic is written TYPEnnn (RFC 3597
+// §5).
 type CSYNC struct {
 	rr *ResourceRecord
 
@@ -41,7 +41,8 @@ type CSYNC struct {
 
 // ParseCSYNC constructs a CSYNC handler from RR presentation form.
 // Returns [ErrPresentationFormat] when fewer than two leading numeric
-// fields are present or either header value fails to decode.
+// fields are present, either header value fails to decode, or a type is not
+// known: left out, the record would say something else (UF-076).
 func ParseCSYNC(rr *ResourceRecord, value string) (*CSYNC, error) {
 	parts := strings.Fields(strings.TrimSpace(value))
 	if len(parts) < 2 {
@@ -57,11 +58,11 @@ func ParseCSYNC(rr *ResourceRecord, value string) (*CSYNC, error) {
 	}
 	covered := make([]uint16, 0, len(parts)-2)
 	for _, p := range parts[2:] {
-		// Unknown mnemonics are dropped (TS parity): a zone signed by a
-		// newer tool with as-yet-unhandled RR types is still parseable.
-		if t, err := types.StringToRRType(p); err == nil {
-			covered = append(covered, t)
+		t, err := types.StringToRRType(p)
+		if err != nil {
+			return nil, fmt.Errorf("%w: CSYNC type list: %w", ErrPresentationFormat, err)
 		}
+		covered = append(covered, t)
 	}
 	sort.Slice(covered, func(i, j int) bool { return covered[i] < covered[j] })
 	return &CSYNC{
