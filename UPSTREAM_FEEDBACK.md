@@ -1470,9 +1470,9 @@ The DNSKEY side has no further hole of the same kind: once a usable DS has authe
 
 **Source:** Go `zone/csync.go::ParseCSYNC`; dnsdata-rs `zone/csync.rs`.
 
-**Problem.** UF-061 made the strict reader refuse a type that is not known in a type list. The lenient reader, and a CSYNC record made from text, still left it out: `1 0 A NOSUCH` was written as a record for A only, and `1 0 a ns` as one for no type at all. A type without a mnemonic is written `TYPEnnnnn` (RFC 7477 §2.1.2, RFC 3597 §5). dnsdata-js was right.
+**Problem.** UF-061 made the strict reader refuse a type that is not known in a type list. The lenient reader, and a CSYNC record made from text, still left it out: `1 0 A NOSUCH` was written as a record for A only, and `1 0 a ns` as one for no type at all. A type that is not known is written `TYPEnnnnn` (RFC 7477 §2.1.2, RFC 3597 §5). dnsdata-js was right.
 
-**Fix.** `ParseCSYNC` returns `ErrPresentationFormat`, and `WireBody` of the record `ErrRDataFormat`; dnsdata-rs has their counterparts. The type lists of NSEC and NSEC3 are as they were in all three.
+**Fix.** `ParseCSYNC` returns `ErrPresentationFormat`, and `WireBody` of the record `ErrRDataFormat`; dnsdata-rs has their counterparts. A zone with such a record is not signed and has no canonical form, as in dnsdata-js. This holds for a type that has a mnemonic at IANA but none here, such as `KX`, too: it is written `TYPE36`. The type lists of NSEC and NSEC3 are as they were in all three.
 
 **Tracking:** fixed in Go and dnsdata-rs v0.25.1; dnsdata-js not affected.
 

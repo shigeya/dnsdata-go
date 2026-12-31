@@ -316,15 +316,23 @@ var typeListStart = map[uint16]int{types.TypeNSEC: 1, types.TypeNSEC3: 5, types.
 // types that is not known: the handlers of NSEC and NSEC3 leave it out, and
 // the record would say that the type does not exist.
 func checkEncodes(rr *ResourceRecord) error {
+	// The list first: its error names the type, that of a handler does not.
+	if err := checkTypeList(rr); err != nil {
+		return err
+	}
 	if _, err := encodeRData(rr); err != nil {
 		if errors.Is(err, ErrRDataFormat) || errors.Is(err, ErrPresentationFormat) {
 			return err
 		}
 		return fmt.Errorf("%w: %v", ErrRDataFormat, err)
 	}
+	return nil
+}
+
+func checkTypeList(rr *ResourceRecord) error {
 	start, hasList := typeListStart[rr.Type]
 	fields := strings.Fields(rr.Value)
-	if !hasList || fields[0] == genericRDataMarker {
+	if !hasList || len(fields) == 0 || fields[0] == genericRDataMarker {
 		return nil
 	}
 	for _, name := range fields[min(start, len(fields)):] {

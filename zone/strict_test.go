@@ -99,6 +99,22 @@ func TestReadStringStrict_Errors(t *testing.T) {
 	}
 }
 
+// The error names the type that is not known: the list can be long.
+func TestReadStringStrict_NamesTheUnknownType(t *testing.T) {
+	registerAllHandlers()
+	for _, record := range []string{
+		"NSEC y.example. A NOSUCHTYPE",
+		"NSEC3 1 0 0 - 2t7b4g4vsa5smi47k61mv5bv1a22bojr A NOSUCHTYPE",
+		"CSYNC 1 3 A NOSUCHTYPE",
+	} {
+		var z zone.Zone
+		err := z.ReadStringStrict("$TTL 60\nx.example. " + record + "\n")
+		if !errors.Is(err, zone.ErrRDataFormat) || !errors.Is(err, types.ErrUnknownRRType) {
+			t.Errorf("%s: %v, want ErrRDataFormat and ErrUnknownRRType", record, err)
+		}
+	}
+}
+
 func TestReadStringStrict_LeavesZoneUntouchedOnError(t *testing.T) {
 	var z zone.Zone
 	if _, err := z.AddRRFromParts("keep.example.", 60, "IN", "A", "192.0.2.9"); err != nil {

@@ -28,8 +28,8 @@ import (
 // NSEC3); we reuse [wire.EncodeTypeBitmap].
 //
 // Presentation format: `soa_serial flags type1 type2 ...` — e.g.
-// `66 3 A NS AAAA`. A type without a mnemonic is written TYPEnnn (RFC 3597
-// §5).
+// `66 3 A NS AAAA`. A type that package types has no mnemonic for is
+// written TYPEnnn (RFC 3597 §5).
 type CSYNC struct {
 	rr *ResourceRecord
 

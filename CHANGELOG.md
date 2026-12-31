@@ -11,11 +11,15 @@ this project adheres to [Semantic Versioning](https://semver.org/).
 - **A type that is not known in a CSYNC record is an error, and no longer left
   out without a word** (UF-076). `CSYNC 1 0 A NOSUCH` was written as a record for
   A only, and `CSYNC 1 0 a ns`, in lowercase, as one for no type at all: a parent
-  that acts on it copies less than the zone says. `ParseCSYNC` returns
-  `ErrPresentationFormat`. `ReadString` still reads the zone, and `WireBody` of
-  the record returns `ErrRDataFormat`. Write the types in uppercase, and one
-  without a mnemonic as `TYPEnnnnn` (RFC 3597). `ReadStringStrict` has refused such
-  a record since 0.25.0. Received records and their validation are not concerned.
+  that acts on it copies less than the zone says.
+  - **What to write:** the types in uppercase, and one that this library does not
+    know as `TYPEnnnnn` (RFC 3597), also when it has a mnemonic: `TYPE36` for `KX`.
+  - `ParseCSYNC` returns `ErrPresentationFormat`. `ReadString` still reads the zone,
+    but the `Handler` of the record is nil and its `WireBody` an `ErrRDataFormat`,
+    so **signing the zone, `RecordsCanonical` and `PrintCanonical` return an error
+    for the whole zone**. To find the record, read the zone with
+    `ReadStringStrict`, which has refused it since 0.25.0 and gives the line.
+  - Received records and their validation are not concerned.
 
 ### Fixed
 
