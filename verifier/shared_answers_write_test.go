@@ -266,11 +266,24 @@ func (z *answersZones) conflictCases() []answersCase {
 	proven := answersWant{Verdict: "secure-nxdomain", NegativeReason: reason}
 	notUsed := answersWant{Verdict: "indeterminate"}
 	swapped := []answersRecord{encloser[1], encloser[0], encloser[2]}
+
+	// NSECs: of two owners, and of one, where one says that nope.test. is an
+	// empty non-terminal.
+	m, n := z.byTest(in("m.test.", "NSEC", "z.test. A RRSIG NSEC")), z.byTest(in("n.test.", "NSEC", "p.test. A RRSIG NSEC"))
+	noWildcard := z.byTest(in("test.", "NSEC", "a.test. "+apexTypes))
+	byM := answersWant{Verdict: "secure-nxdomain", NegativeReason: "NSEC at m.test. covers nope.test., NSEC at test. denies wildcard *.test."}
+	one := z.byTest(in("m.test.", "NSEC", "x.nope.test. A RRSIG NSEC"), in("m.test.", "NSEC", "z.test. A RRSIG NSEC"))
+	other := []answersRecord{one[1], one[0], one[2]}
+	empty := answersWant{Verdict: "secure-nodata"}
 	return []answersCase{
 		z.at("order: a closest encloser with and without DNAME", nope, "A", z.nxdomainWith(encloser, near), notUsed),
 		z.at("order: a closest encloser with and without DNAME, the other way", nope, "A", z.nxdomainWith(swapped, near), notUsed),
 		z.at("order: two NSEC3s cover the next closer name", nope, "A", z.nxdomainWith(apex, slices.Concat(near, far)), proven),
 		z.at("order: two NSEC3s cover the next closer name, the other way", nope, "A", z.nxdomainWith(apex, slices.Concat(far, near)), proven),
+		z.at("order: two NSECs cover the name", nope, "A", slices.Concat(m, n, noWildcard), byM),
+		z.at("order: two NSECs cover the name, the other way", nope, "A", slices.Concat(n, m, noWildcard), byM),
+		z.at("order: two NSECs of one owner", nope, "A", slices.Concat(one, noWildcard), empty),
+		z.at("order: two NSECs of one owner, the other way", nope, "A", slices.Concat(other, noWildcard), empty),
 	}
 }
 
